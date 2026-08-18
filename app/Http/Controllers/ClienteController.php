@@ -14,7 +14,12 @@ class ClienteController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $query = Cliente::with(['vehiculos', 'telefonos', 'emails'])->orderBy('nombre');
+        $query = Cliente::with(['vehiculos', 'telefonos', 'emails'])
+            ->addSelect('clientes.*')
+            // Deuda total por cliente en una sola subquery: por cada orden, el
+            // total de items menos lo pagado (solo cobros del cliente).
+            ->addSelect(DB::raw('(' . $this->saldoTotalSubquery() . ') as saldo_total'))
+            ->orderBy('nombre');
 
         if ($request->filled('q')) {
             $q = $request->string('q');
@@ -45,7 +50,24 @@ class ClienteController extends Controller
 
     public function show(Cliente $cliente): JsonResponse
     {
-        return response()->json($cliente->load(['vehiculos', 'telefonos', 'emails']));
+        $cliente->load([
+            'telefonos',
+            'emails',
+            // Historial completo del cliente: por cada auto, sus órdenes con
+            // items y pagos (para total/pagado/saldo) — solo las que le
+            // pertenecen (snapshot del dueño al crearse la orden).
+            'vehiculos.ordenesTrabajo' => fn ($q) => $q
+                ->where('cliente_id', $cliente->id)
+                ->with(['items', 'pagos'])
+                ->orderByDesc('id'),
+        ]);
+
+        $cliente->setAttribute(
+            'saldo_total',
+            round($cliente->vehiculos->flatMap(fn ($v) => $v->ordenesTrabajo)->sum(fn ($o) => $o->saldo_pendiente), 2)
+        );
+
+        return response()->json($cliente);
     }
 
     public function update(Request $request, Cliente $cliente): JsonResponse
@@ -167,6 +189,23 @@ class ClienteController extends Controller
         });
 
         return response()->json(['creados' => $creados, 'fallos' => count($errores), 'errores' => $errores]);
+    }
+
+    private function saldoTotalSubquery(): string
+    {
+        return <<<'SQL'
+            SELECT COALESCE(SUM(
+                (SELECT COALESCE(SUM(io.cantidad * io.precio), 0)
+                   FROM items_orden io
+                  WHERE io.orden_id = ordenes_trabajo.id)
+                - (SELECT COALESCE(SUM(mc.monto), 0)
+                   FROM movimientos_caja mc
+                  WHERE mc.orden_id = ordenes_trabajo.id
+                    AND mc.tipo = 'ingreso')
+            ), 0)
+              FROM ordenes_trabajo
+             WHERE ordenes_trabajo.cliente_id = clientes.id
+        SQL;
     }
 
     private function validateData(Request $request, ?Cliente $cliente = null): array

@@ -16,6 +16,18 @@ class Cliente extends Model
         'nombre',
     ];
 
+    // Deuda total del cliente (suma de saldos de todas sus órdenes). Se carga
+    // en el listado con una subquery SQL y en el detalle se setea desde las
+    // órdenes ya eager-loadadas; nunca se calcula acá para no sumar queries.
+    protected $appends = [
+        'saldo_total',
+    ];
+
+    public function getSaldoTotalAttribute(): float
+    {
+        return round((float) ($this->attributes['saldo_total'] ?? 0), 2);
+    }
+
     public function vehiculos(): BelongsToMany
     {
         return $this->belongsToMany(Vehiculo::class, 'cliente_vehiculo')->withPivot('alias')->withTimestamps();
