@@ -17,6 +17,7 @@ use App\Http\Controllers\TurnoController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\VehiculoController;
 use App\Http\Controllers\WhatsAppController;
+use App\Http\Controllers\WhatsAppWebhookController;
 use Illuminate\Support\Facades\Route;
 
 Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:6,1');
@@ -31,6 +32,9 @@ Route::middleware('whatsapp.secret')->group(function () {
     Route::post('/publico/whatsapp', [WhatsAppController::class, 'mensaje']);
     Route::get('/publico/whatsapp/horarios', [WhatsAppController::class, 'horarios']);
 });
+
+Route::get('/publico/whatsapp/webhook', [WhatsAppWebhookController::class, 'verificar']);
+Route::post('/publico/whatsapp/webhook', [WhatsAppWebhookController::class, 'recibir'])->middleware('whatsapp.hub');
 
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/auth/me', [AuthController::class, 'me']);

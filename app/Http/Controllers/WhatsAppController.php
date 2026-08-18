@@ -179,7 +179,7 @@ $partes = $this->parsearDatosCliente($mensaje, $telefono);
         }
 
         $servicio = Servicio::find($session['servicio_id']);
-        if ((new DisponibilidadService())->estaOcupado($servicio, Carbon::parse($horario))) {
+        if ((new DisponibilidadService())->estaOcupado($servicio->duracion_min, Carbon::parse($horario))) {
             $session['paso'] = 'horario';
 
             return ['texto' => 'Ese horario se acaba de ocupar 😕. Elegí otro de la lista:'];
@@ -208,9 +208,11 @@ $partes = $this->parsearDatosCliente($mensaje, $telefono);
                     'servicio_id' => $session['servicio_id'],
                     'fecha_hora' => $horario,
                     'estado' => 'confirmado',
-                    'origen' => 'web',
+                    'origen' => 'whatsapp',
                 ]);
             });
+
+            $turno->servicios()->sync([$session['servicio_id']]);
 
             $session = [];
             $this->limpiarSession($telefono);
@@ -234,7 +236,7 @@ $partes = $this->parsearDatosCliente($mensaje, $telefono);
 
             // Re-verifico el slot: pudo haberse ocupado entre la oferta y la
             // confirmación (la fecha guardada ya fue evaluada libre antes).
-            if ($disponibilidad->estaOcupado($servicio, Carbon::parse($session['fecha_hora']))) {
+            if ($disponibilidad->estaOcupado($servicio->duracion_min, Carbon::parse($session['fecha_hora']))) {
                 $session['paso'] = 'horario';
 
                 return ['texto' => 'Ese horario se acaba de ocupar 😕. Elegí otro de la lista:'];
@@ -246,8 +248,9 @@ $partes = $this->parsearDatosCliente($mensaje, $telefono);
                 'servicio_id' => $session['servicio_id'],
                 'fecha_hora' => $session['fecha_hora'],
                 'estado' => 'confirmado',
-                'origen' => 'web',
+                'origen' => 'whatsapp',
             ]);
+            $turno->servicios()->sync([$session['servicio_id']]);
 
             $session = [];
             $this->limpiarSession($telefono);
@@ -284,7 +287,7 @@ $partes = $this->parsearDatosCliente($mensaje, $telefono);
                 continue;
             }
 
-            foreach ($disponibilidad->huecosLibres($servicio, $candidato->toDateString()) as $inicio) {
+            foreach ($disponibilidad->huecosLibres($servicio->duracion_min, $candidato->toDateString()) as $inicio) {
                 $disponibles[] = [
                     'fecha_hora' => $inicio->toDateTimeString(),
                     'label' => $inicio->translatedFormat('l d/m \a \l\a\s H:i'),
