@@ -9,6 +9,7 @@ use App\Http\Controllers\MovimientoCajaController;
 use App\Http\Controllers\MarcaController;
 use App\Http\Controllers\ModeloController;
 use App\Http\Controllers\OrdenTrabajoController;
+use App\Http\Controllers\PresupuestoController;
 use App\Http\Controllers\ProveedorController;
 use App\Http\Controllers\ReporteController;
 use App\Http\Controllers\RepuestoController;
@@ -98,6 +99,11 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/ordenes/{orden}', [OrdenTrabajoController::class, 'show']);
     Route::patch('/ordenes/{orden}/estado', [OrdenTrabajoController::class, 'cambiarEstado']);
     Route::patch('/ordenes/{orden}/items/{item}', [OrdenTrabajoController::class, 'marcarItem']);
+
+    // Same fix as proveedores/ordenes: "presupuestos" auto-singularizes to
+    // "{presupuestoe}" — force the correct parameter name.
+    Route::apiResource('presupuestos', PresupuestoController::class)->parameters(['presupuestos' => 'presupuesto']);
+    Route::post('/presupuestos/{presupuesto}/convertir', [PresupuestoController::class, 'convertir']);
 
     Route::get('/usuarios/opciones', [UserController::class, 'opciones']);
 

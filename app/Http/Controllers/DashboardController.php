@@ -7,31 +7,51 @@ use App\Models\OrdenTrabajo;
 use App\Models\Repuesto;
 use App\Models\Turno;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 
 class DashboardController extends Controller
 {
-    public function index(): JsonResponse
+    private const RANGOS = ['dia', 'semana', 'mes'];
+
+    public function index(Request $request): JsonResponse
     {
+        $rango = in_array($request->query('rango'), self::RANGOS, true) ? $request->query('rango') : 'semana';
+
         // Hit on every login/navigation but doesn't need to be second-fresh —
         // short TTL protects the DB even if a query below isn't perfectly tuned.
-        $payload = Cache::remember('dashboard:index', 30, fn () => $this->build());
+        // Cache key includes rango so switching the filter doesn't serve a
+        // stale range from a previous selection.
+        $payload = Cache::remember("dashboard:index:{$rango}", 30, fn () => $this->build($rango));
 
         return response()->json($payload);
     }
 
-    private function build(): array
+    private function build(string $rango): array
     {
         $hoyInicio = now()->startOfDay();
         $hoyFin = now()->endOfDay();
 
-        $turnosHoy = Turno::with(['vehiculo', 'cliente', 'servicio'])
-            ->whereBetween('fecha_hora', [$hoyInicio, $hoyFin])
+        [$rangoInicio, $rangoFin] = match ($rango) {
+            'dia' => [$hoyInicio, $hoyFin],
+            'mes' => [now()->startOfMonth(), now()->endOfMonth()],
+            default => [now()->startOfWeek(), now()->endOfWeek()],
+        };
+
+        // El stat card "Turnos hoy" siempre es de hoy, independiente del
+        // filtro elegido para la lista de abajo.
+        $turnosHoyCount = Turno::whereBetween('fecha_hora', [$hoyInicio, $hoyFin])
+            ->where('estado', 'confirmado')
+            ->count();
+
+        $turnosRango = Turno::with(['vehiculo', 'cliente', 'servicio'])
+            ->whereBetween('fecha_hora', [$rangoInicio, $rangoFin])
             ->where('estado', 'confirmado')
             ->orderBy('fecha_hora')
             ->get()
             ->map(fn (Turno $turno) => [
                 'id' => $turno->id,
+                'fecha' => $turno->fecha_hora->format('Y-m-d'),
                 'hora' => $turno->fecha_hora->format('H:i'),
                 'cliente' => $turno->cliente?->nombre ?? $turno->vehiculo?->cliente?->nombre,
                 'vehiculo' => $turno->vehiculo
@@ -98,12 +118,13 @@ class DashboardController extends Controller
             ]);
 
         return [
+            'rango' => $rango,
             'stats' => [
-                'turnos_hoy' => $turnosHoy->count(),
+                'turnos_hoy' => $turnosHoyCount,
                 'en_ejecucion' => OrdenTrabajo::where('estado', 'en_ejecucion')->count(),
                 'sin_asignar' => Turno::where('estado', 'pendiente_asignar')->count(),
             ],
-            'turnos_hoy' => $turnosHoy,
+            'turnos' => $turnosRango,
             'ordenes' => [
                 'pendiente' => $ordenesPorEstado->get('pendiente', collect())->values()->toArray(),
                 'en_ejecucion' => $ordenesPorEstado->get('en_ejecucion', collect())->values()->toArray(),
