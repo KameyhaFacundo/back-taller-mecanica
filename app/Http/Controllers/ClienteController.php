@@ -1,0 +1,208 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Cliente;
+use App\Models\Vehiculo;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
+
+class ClienteController extends Controller
+{
+    public function index(Request $request): JsonResponse
+    {
+        $query = Cliente::with(['vehiculos', 'telefonos', 'emails'])->orderBy('nombre');
+
+        if ($request->filled('q')) {
+            $q = $request->string('q');
+            $query->where(fn ($qq) => $qq->where('nombre', 'like', "%{$q}%")
+                ->orWhereHas('telefonos', fn ($tq) => $tq->where('telefono', 'like', "%{$q}%")));
+        }
+
+        // The Clientes page shows each client's vehicles inline (not just a
+        // count), so the nested `vehiculos` eager load stays — pagination is
+        // what actually bounds the response size here, not trimming relations.
+        return response()->json($query->paginate($request->integer('per_page', 25)));
+    }
+
+    public function store(Request $request): JsonResponse
+    {
+        $data = $this->validateData($request);
+
+        $cliente = DB::transaction(function () use ($data) {
+            $cliente = Cliente::create(['nombre' => $data['nombre']]);
+            $this->syncTelefonos($cliente, $data['telefonos']);
+            $this->syncEmails($cliente, $data['emails'] ?? []);
+
+            return $cliente;
+        });
+
+        return response()->json($cliente->load(['vehiculos', 'telefonos', 'emails']), 201);
+    }
+
+    public function show(Cliente $cliente): JsonResponse
+    {
+        return response()->json($cliente->load(['vehiculos', 'telefonos', 'emails']));
+    }
+
+    public function update(Request $request, Cliente $cliente): JsonResponse
+    {
+        $data = $this->validateData($request, $cliente);
+
+        DB::transaction(function () use ($cliente, $data) {
+            if (array_key_exists('nombre', $data)) {
+                $cliente->update(['nombre' => $data['nombre']]);
+            }
+            if (array_key_exists('telefonos', $data)) {
+                $this->syncTelefonos($cliente, $data['telefonos']);
+            }
+            if (array_key_exists('emails', $data)) {
+                $this->syncEmails($cliente, $data['emails']);
+            }
+        });
+
+        return response()->json($cliente->load(['vehiculos', 'telefonos', 'emails']));
+    }
+
+    public function destroy(Request $request, Cliente $cliente): JsonResponse
+    {
+        $cliente->delete();
+
+        return response()->json(['message' => 'Cliente eliminado.']);
+    }
+
+    /**
+     * Link a vehicle to a client. If the patente already exists in the
+     * catalog (the vehicle was created for someone else), just attach it to
+     * this client too — a vehicle can have several owners. Otherwise create it.
+     */
+    public function agregarVehiculo(Request $request, Cliente $cliente): JsonResponse
+    {
+        $data = $request->validate([
+            'marca' => ['required', 'string', 'max:100'],
+            'modelo' => ['required', 'string', 'max:100'],
+            'anio' => ['nullable', 'integer', 'min:1900', 'max:2100'],
+            'patente' => ['required', 'string', 'max:20'],
+            'kilometros' => ['nullable', 'integer', 'min:0'],
+            'imagen_url' => ['nullable', 'url', 'max:500'],
+        ]);
+
+        $data['patente'] = strtoupper($data['patente']);
+        $vehiculo = Vehiculo::firstWhere('patente', $data['patente']);
+
+        if (! $vehiculo) {
+            $vehiculo = Vehiculo::create($data);
+        }
+
+        if (! $vehiculo->clientes()->whereKey($cliente->id)->exists()) {
+            $vehiculo->clientes()->attach($cliente->id);
+        }
+
+        if ($vehiculo->cliente_id === null) {
+            $vehiculo->update(['cliente_id' => $cliente->id]);
+        }
+
+        return response()->json($vehiculo->load(['cliente', 'clientes']), 201);
+    }
+
+    /**
+     * Unlink a vehicle from a client. The vehicle stays in the catalog (its
+     * history belongs to the vehicle). If the client was the principal owner,
+     * the next linked owner becomes principal.
+     */
+    public function quitarVehiculo(Cliente $cliente, Vehiculo $vehiculo): JsonResponse
+    {
+        $vehiculo->clientes()->detach($cliente->id);
+
+        if ($vehiculo->cliente_id === $cliente->id) {
+            $vehiculo->update(['cliente_id' => $vehiculo->clientes()->first()?->id]);
+        }
+
+        return response()->json(['message' => 'Vehículo desvinculado del cliente.']);
+    }
+
+    /**
+     * Bulk import — one DB transaction and one HTTP round-trip for the whole
+     * batch, instead of the frontend looping createCliente() per row.
+     */
+    public function import(Request $request): JsonResponse
+    {
+        $request->validate(['rows' => ['required', 'array']]);
+
+        $creados = 0;
+        $errores = [];
+
+        DB::transaction(function () use ($request, &$creados, &$errores) {
+            foreach ($request->input('rows') as $index => $row) {
+                // Excel cells are flat strings — a row's "telefonos"/"emails"
+                // column may hold several values separated by , or ;.
+                $telefonos = $this->splitList($row['telefonos'] ?? $row['telefono'] ?? '');
+                $emails = $this->splitList($row['emails'] ?? $row['email'] ?? '');
+
+                $validator = Validator::make(
+                    ['nombre' => $row['nombre'] ?? null, 'telefonos' => $telefonos, 'emails' => $emails],
+                    [
+                        'nombre' => ['required', 'string', 'max:255'],
+                        'telefonos' => ['required', 'array', 'min:1'],
+                        'telefonos.*' => ['required', 'string', 'max:50', 'distinct', Rule::unique('cliente_telefonos', 'telefono')],
+                        'emails' => ['sometimes', 'array'],
+                        'emails.*' => ['required', 'email', 'max:255', 'distinct'],
+                    ]
+                );
+
+                if ($validator->fails()) {
+                    $errores[] = 'Fila '.($index + 1).': '.$validator->errors()->first();
+                    continue;
+                }
+
+                $data = $validator->validated();
+                $cliente = Cliente::create(['nombre' => $data['nombre']]);
+                $this->syncTelefonos($cliente, $data['telefonos']);
+                $this->syncEmails($cliente, $data['emails'] ?? []);
+                $creados++;
+            }
+        });
+
+        return response()->json(['creados' => $creados, 'fallos' => count($errores), 'errores' => $errores]);
+    }
+
+    private function validateData(Request $request, ?Cliente $cliente = null): array
+    {
+        $telefonoUnique = Rule::unique('cliente_telefonos', 'telefono')
+            ->where(fn ($query) => $cliente ? $query->where('cliente_id', '<>', $cliente->id) : $query);
+
+        return $request->validate([
+            'nombre' => [$cliente ? 'sometimes' : 'required', 'string', 'max:255'],
+            'telefonos' => [$cliente ? 'sometimes' : 'required', 'array', 'min:1'],
+            'telefonos.*' => ['required', 'string', 'max:50', 'distinct', $telefonoUnique],
+            'emails' => ['sometimes', 'array'],
+            'emails.*' => ['required', 'email', 'max:255', 'distinct'],
+        ]);
+    }
+
+    private function syncTelefonos(Cliente $cliente, array $telefonos): void
+    {
+        $cliente->telefonos()->delete();
+        foreach ($telefonos as $telefono) {
+            $cliente->telefonos()->create(['telefono' => $telefono]);
+        }
+    }
+
+    private function syncEmails(Cliente $cliente, array $emails): void
+    {
+        $cliente->emails()->delete();
+        foreach ($emails as $email) {
+            $cliente->emails()->create(['email' => $email]);
+        }
+    }
+
+    private function splitList(array|string $value): array
+    {
+        $parts = is_array($value) ? $value : preg_split('/[,;]+/', $value);
+
+        return array_values(array_filter(array_map('trim', $parts), fn ($v) => $v !== ''));
+    }
+}

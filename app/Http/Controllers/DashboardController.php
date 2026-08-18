@@ -1,0 +1,115 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\OrdenTrabajo;
+use App\Models\Repuesto;
+use App\Models\Turno;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Cache;
+
+class DashboardController extends Controller
+{
+    public function index(): JsonResponse
+    {
+        // Hit on every login/navigation but doesn't need to be second-fresh —
+        // short TTL protects the DB even if a query below isn't perfectly tuned.
+        $payload = Cache::remember('dashboard:index', 30, fn () => $this->build());
+
+        return response()->json($payload);
+    }
+
+    private function build(): array
+    {
+        $hoyInicio = now()->startOfDay();
+        $hoyFin = now()->endOfDay();
+
+        $turnosHoy = Turno::with(['vehiculo', 'cliente', 'servicio'])
+            ->whereBetween('fecha_hora', [$hoyInicio, $hoyFin])
+            ->where('estado', 'confirmado')
+            ->orderBy('fecha_hora')
+            ->get()
+            ->map(fn (Turno $turno) => [
+                'id' => $turno->id,
+                'hora' => $turno->fecha_hora->format('H:i'),
+                'cliente' => $turno->cliente?->nombre ?? $turno->vehiculo?->cliente?->nombre,
+                'vehiculo' => $turno->vehiculo
+                    ? trim("{$turno->vehiculo->marca} {$turno->vehiculo->modelo}")
+                    : '',
+                'servicio' => $turno->servicio->nombre,
+                'origen' => $turno->origen,
+            ]);
+
+        // Bound the kanban to open work plus recently-closed orders — an
+        // unbounded "Entregado" column going back years isn't useful on a
+        // live dashboard and forces a full-table scan on every load.
+        $ordenesPorEstado = OrdenTrabajo::with(['vehiculo', 'cliente', 'asignado'])
+            ->where(function ($query) {
+                $query->whereIn('estado', ['pendiente', 'en_ejecucion', 'terminado'])
+                    ->orWhere('updated_at', '>=', now()->subDays(30));
+            })
+            ->get()
+            ->groupBy('estado')
+            ->map(function ($ordenes) {
+                return $ordenes->map(fn (OrdenTrabajo $orden) => [
+                    'id' => $orden->id,
+                    'cliente' => $orden->cliente?->nombre ?? $orden->vehiculo?->cliente?->nombre,
+                    'vehiculo' => $orden->vehiculo
+                        ? trim("{$orden->vehiculo->marca} {$orden->vehiculo->modelo}")
+                        : '',
+                    'asignado' => $orden->asignado?->name,
+                ])->values();
+            });
+
+        $stockBajo = Repuesto::with('proveedor')
+            ->whereColumn('stock_actual', '<=', 'stock_minimo')
+            ->orderBy('stock_actual')
+            ->limit(5)
+            ->get()
+            ->map(fn (Repuesto $repuesto) => [
+                'id' => $repuesto->id,
+                'nombre' => $repuesto->nombre,
+                'stock_actual' => $repuesto->stock_actual,
+                'stock_minimo' => $repuesto->stock_minimo,
+            ]);
+
+        // Filter for "still owed" at the SQL level (indexed correlated
+        // subqueries) instead of loading every order with its items+pagos
+        // into PHP just to compute saldo_pendiente and discard most rows.
+        // Only the resulting handful get their items/pagos eager-loaded.
+        $cobrosPendientes = OrdenTrabajo::query()
+            ->whereRaw(
+                '(select coalesce(sum(io.cantidad * io.precio), 0) from items_orden io where io.orden_id = ordenes_trabajo.id)
+                   > (select coalesce(sum(m.monto), 0) from movimientos_caja m where m.orden_id = ordenes_trabajo.id and m.tipo = \'ingreso\')'
+            )
+            ->with(['vehiculo', 'cliente', 'items', 'pagos'])
+            ->orderByDesc('id')
+            ->limit(5)
+            ->get()
+            ->map(fn (OrdenTrabajo $orden) => [
+                'id' => $orden->id,
+                'cliente' => $orden->cliente?->nombre ?? $orden->vehiculo?->cliente?->nombre,
+                'vehiculo' => $orden->vehiculo ? trim("{$orden->vehiculo->marca} {$orden->vehiculo->modelo}") : '',
+                'saldo' => $orden->saldo_pendiente,
+            ]);
+
+        return [
+            'stats' => [
+                'turnos_hoy' => $turnosHoy->count(),
+                'en_ejecucion' => OrdenTrabajo::where('estado', 'en_ejecucion')->count(),
+                'sin_asignar' => Turno::where('estado', 'pendiente_asignar')->count(),
+            ],
+            'turnos_hoy' => $turnosHoy,
+            'ordenes' => [
+                'pendiente' => $ordenesPorEstado->get('pendiente', collect())->values()->toArray(),
+                'en_ejecucion' => $ordenesPorEstado->get('en_ejecucion', collect())->values()->toArray(),
+                'terminado' => $ordenesPorEstado->get('terminado', collect())->values()->toArray(),
+                'entregado' => $ordenesPorEstado->get('entregado', collect())->values()->toArray(),
+            ],
+            'alertas' => [
+                'stock_bajo' => $stockBajo,
+                'cobros_pendientes' => $cobrosPendientes,
+            ],
+        ];
+    }
+}
