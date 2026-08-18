@@ -115,8 +115,11 @@ class MovimientoCajaController extends Controller
             'balance' => round($ingresos - $egresos, 2),
             'por_metodo' => $porMetodo,
             // Filter "still owed" in SQL via indexed correlated subqueries
-            // instead of scanning every order ever created.
+            // instead of scanning every order ever created. Only delivered
+            // orders count: charging happens at delivery, so work in progress
+            // (pendiente/en_ejecucion/terminado) is not a pending collection.
             'cobros_pendientes' => OrdenTrabajo::query()
+                ->where('estado', 'entregado')
                 ->whereRaw(
                     '(select coalesce(sum(io.cantidad * io.precio), 0) from items_orden io where io.orden_id = ordenes_trabajo.id)
                        > (select coalesce(sum(m.monto), 0) from movimientos_caja m where m.orden_id = ordenes_trabajo.id and m.tipo = \'ingreso\')'

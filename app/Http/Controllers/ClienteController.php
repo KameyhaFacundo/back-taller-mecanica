@@ -19,12 +19,20 @@ class ClienteController extends Controller
             // Deuda total por cliente en una sola subquery: por cada orden, el
             // total de items menos lo pagado (solo cobros del cliente).
             ->addSelect(DB::raw('(' . $this->saldoTotalSubquery() . ') as saldo_total'))
+            // "Tiene turno" = existe un turno activo (por asignar o confirmado)
+            // para el cliente o para alguno de sus vehículos. Con eso el
+            // frontend puede marcar/agendar a los que todavía no.
+            ->addSelect(DB::raw($this->tieneTurnoSql() . ' as tiene_turno'))
             ->orderBy('nombre');
 
         if ($request->filled('q')) {
             $q = $request->string('q');
             $query->where(fn ($qq) => $qq->where('nombre', 'like', "%{$q}%")
                 ->orWhereHas('telefonos', fn ($tq) => $tq->where('telefono', 'like', "%{$q}%")));
+        }
+
+        if ($request->boolean('sin_turno')) {
+            $query->whereRaw('NOT ' . $this->tieneTurnoSql());
         }
 
         // The Clientes page shows each client's vehicles inline (not just a
@@ -193,6 +201,8 @@ class ClienteController extends Controller
 
     private function saldoTotalSubquery(): string
     {
+        // Solo órdenes entregadas: se cobra al entregar, así que el trabajo en
+        // curso (pendiente/en_ejecucion/terminado) todavía no es una deuda.
         return <<<'SQL'
             SELECT COALESCE(SUM(
                 (SELECT COALESCE(SUM(io.cantidad * io.precio), 0)
@@ -205,6 +215,24 @@ class ClienteController extends Controller
             ), 0)
               FROM ordenes_trabajo
              WHERE ordenes_trabajo.cliente_id = clientes.id
+               AND ordenes_trabajo.estado = 'entregado'
+        SQL;
+    }
+
+    private function tieneTurnoSql(): string
+    {
+        return <<<'SQL'
+            EXISTS (
+                SELECT 1
+                  FROM turnos t
+                 WHERE t.estado IN ('pendiente_asignar', 'confirmado')
+                   AND (t.cliente_id = clientes.id
+                        OR t.vehiculo_id IN (
+                            SELECT cv.vehiculo_id
+                              FROM cliente_vehiculo cv
+                             WHERE cv.cliente_id = clientes.id
+                        ))
+            )
         SQL;
     }
 

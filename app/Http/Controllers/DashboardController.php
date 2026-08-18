@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Cliente;
 use App\Models\OrdenTrabajo;
 use App\Models\Repuesto;
 use App\Models\Turno;
@@ -76,8 +77,11 @@ class DashboardController extends Controller
         // Filter for "still owed" at the SQL level (indexed correlated
         // subqueries) instead of loading every order with its items+pagos
         // into PHP just to compute saldo_pendiente and discard most rows.
-        // Only the resulting handful get their items/pagos eager-loaded.
+        // Only delivered orders count: charging happens at delivery, so work
+        // in progress (pendiente/en_ejecucion/terminado) is not a pending
+        // collection yet.
         $cobrosPendientes = OrdenTrabajo::query()
+            ->where('estado', 'entregado')
             ->whereRaw(
                 '(select coalesce(sum(io.cantidad * io.precio), 0) from items_orden io where io.orden_id = ordenes_trabajo.id)
                    > (select coalesce(sum(m.monto), 0) from movimientos_caja m where m.orden_id = ordenes_trabajo.id and m.tipo = \'ingreso\')'
@@ -109,6 +113,23 @@ class DashboardController extends Controller
             'alertas' => [
                 'stock_bajo' => $stockBajo,
                 'cobros_pendientes' => $cobrosPendientes,
+                // Clientes con autos cargados que todavía no tienen un turno
+                // activo (por asignar o confirmado): pendientes de agendar.
+                'clientes_sin_turno' => Cliente::query()
+                    ->whereRaw(
+                        'NOT EXISTS (
+                            SELECT 1
+                              FROM turnos t
+                             WHERE t.estado IN (\'pendiente_asignar\', \'confirmado\')
+                               AND (t.cliente_id = clientes.id
+                                    OR t.vehiculo_id IN (
+                                        SELECT cv.vehiculo_id
+                                          FROM cliente_vehiculo cv
+                                         WHERE cv.cliente_id = clientes.id
+                                    ))
+                        )'
+                    )
+                    ->count(),
             ],
         ];
     }
