@@ -50,4 +50,26 @@ class AuthController extends Controller
 
         return response()->json(['message' => 'Sesión cerrada.']);
     }
+
+    // Cambio de contraseña propio (requiere la contraseña actual), distinto
+    // del reseteo que hace un admin sobre otro usuario desde UserController.
+    public function updatePassword(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'current_password' => ['required', 'string'],
+            'password' => ['required', 'string', 'min:6', 'confirmed'],
+        ]);
+
+        $user = $request->user();
+
+        if (! Hash::check($data['current_password'], $user->password)) {
+            throw ValidationException::withMessages([
+                'current_password' => ['La contraseña actual no es correcta.'],
+            ]);
+        }
+
+        $user->update(['password' => Hash::make($data['password'])]);
+
+        return response()->json(['message' => 'Contraseña actualizada.']);
+    }
 }

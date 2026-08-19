@@ -51,4 +51,34 @@ class AuthTest extends TestCase
 
         $this->getJson('/api/users')->assertOk();
     }
+
+    public function test_update_password_requires_the_current_password(): void
+    {
+        $user = User::factory()->create(['password' => Hash::make('secret123')]);
+        Sanctum::actingAs($user, ['*']);
+
+        $response = $this->putJson('/api/auth/password', [
+            'current_password' => 'wrong',
+            'password' => 'nuevaClave',
+            'password_confirmation' => 'nuevaClave',
+        ]);
+
+        $response->assertStatus(422);
+        $this->assertTrue(Hash::check('secret123', $user->fresh()->password));
+    }
+
+    public function test_update_password_changes_it_when_current_password_matches(): void
+    {
+        $user = User::factory()->create(['password' => Hash::make('secret123')]);
+        Sanctum::actingAs($user, ['*']);
+
+        $response = $this->putJson('/api/auth/password', [
+            'current_password' => 'secret123',
+            'password' => 'nuevaClave',
+            'password_confirmation' => 'nuevaClave',
+        ]);
+
+        $response->assertOk();
+        $this->assertTrue(Hash::check('nuevaClave', $user->fresh()->password));
+    }
 }

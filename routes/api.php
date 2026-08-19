@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\ClienteController;
+use App\Http\Controllers\ConfiguracionController;
 use App\Http\Controllers\CompraController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\EncuestaController;
@@ -40,6 +41,9 @@ Route::post('/publico/whatsapp/webhook', [WhatsAppWebhookController::class, 'rec
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/auth/me', [AuthController::class, 'me']);
     Route::post('/auth/logout', [AuthController::class, 'logout']);
+    Route::put('/auth/password', [AuthController::class, 'updatePassword']);
+
+    Route::get('/configuracion', [ConfiguracionController::class, 'show']);
 
     Route::get('/dashboard', [DashboardController::class, 'index']);
 
@@ -108,6 +112,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/usuarios/opciones', [UserController::class, 'opciones']);
 
     Route::middleware('role:admin')->group(function () {
+        Route::put('/configuracion', [ConfiguracionController::class, 'update']);
+
         Route::get('/users', [UserController::class, 'index']);
         Route::post('/users', [UserController::class, 'store']);
         Route::put('/users/{user}', [UserController::class, 'update']);
