@@ -25,6 +25,8 @@ use Illuminate\Support\Facades\Route;
 
 Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:6,1');
 Route::post('/auth/register', [AuthController::class, 'register'])->middleware('throttle:6,1');
+Route::post('/auth/forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:6,1');
+Route::post('/auth/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:6,1');
 
 // Tenant resolved from ?taller=<slug>, falling back to the pre-multi-tenant
 // "legacy" taller when absent so old booking links/QR codes keep working.

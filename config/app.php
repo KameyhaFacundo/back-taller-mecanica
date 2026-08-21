@@ -59,6 +59,10 @@ return [
 
     'asset_url' => env('ASSET_URL'),
 
+    // Este backend es API-only — los links de mails transaccionales (reset de
+    // contraseña) tienen que apuntar al SPA, no a una vista Blade que no existe.
+    'frontend_url' => rtrim(explode(',', env('FRONTEND_URL', 'http://localhost:5173'))[0], '/'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Timezone

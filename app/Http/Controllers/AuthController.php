@@ -4,10 +4,12 @@ namespace App\Http\Controllers;
 
 use App\Models\Taller;
 use App\Models\User;
+use Illuminate\Auth\Passwords\PasswordBroker;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -133,6 +135,46 @@ class AuthController extends Controller
         $request->user()->currentAccessToken()->delete();
 
         return response()->json(['message' => 'Sesión cerrada.']);
+    }
+
+    // Respuesta idéntica exista o no la cuenta — evita que alguien use este
+    // endpoint para confirmar qué emails están registrados en el sistema.
+    public function forgotPassword(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'email' => ['required', 'email'],
+        ]);
+
+        Password::sendResetLink($data);
+
+        return response()->json([
+            'message' => 'Si el email está registrado, te enviamos un link para restablecer la contraseña.',
+        ]);
+    }
+
+    public function resetPassword(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'token' => ['required', 'string'],
+            'email' => ['required', 'email'],
+            'password' => ['required', 'string', 'min:6', 'confirmed'],
+        ]);
+
+        $status = Password::reset(
+            $data,
+            function (User $user, string $password) {
+                $user->update(['password' => Hash::make($password)]);
+                $user->tokens()->delete();
+            }
+        );
+
+        if ($status !== PasswordBroker::PASSWORD_RESET) {
+            throw ValidationException::withMessages([
+                'email' => ['El link no es válido o venció. Pedí uno nuevo.'],
+            ]);
+        }
+
+        return response()->json(['message' => 'Contraseña actualizada. Ya podés iniciar sesión.']);
     }
 
     // Cambio de contraseña propio (requiere la contraseña actual), distinto
