@@ -5,7 +5,6 @@ namespace Tests\Feature;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
-use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 class AuthTest extends TestCase
@@ -16,7 +15,9 @@ class AuthTest extends TestCase
     {
         // Hashed explicitly, matching how UserController actually creates
         // accounts — the model's 'hashed' cast is a backstop, not relied on.
-        User::factory()->create(['email' => 'admin@taller.com', 'password' => Hash::make('secret123'), 'role' => 'admin']);
+        // Login doesn't require any taller membership — it's a global
+        // identity check, before a taller is even selected.
+        User::factory()->create(['email' => 'admin@taller.com', 'password' => Hash::make('secret123')]);
 
         $response = $this->postJson('/api/auth/login', ['email' => 'admin@taller.com', 'password' => 'secret123']);
 
@@ -40,22 +41,21 @@ class AuthTest extends TestCase
 
     public function test_role_admin_middleware_blocks_non_admin_users(): void
     {
-        Sanctum::actingAs(User::factory()->create(['role' => 'empleado']), ['*']);
+        $this->actingAsTaller([], 'empleado');
 
         $this->getJson('/api/users')->assertForbidden();
     }
 
     public function test_role_admin_middleware_allows_admin_users(): void
     {
-        Sanctum::actingAs(User::factory()->create(['role' => 'admin']), ['*']);
+        $this->actingAsTaller([], 'admin');
 
         $this->getJson('/api/users')->assertOk();
     }
 
     public function test_update_password_requires_the_current_password(): void
     {
-        $user = User::factory()->create(['password' => Hash::make('secret123')]);
-        Sanctum::actingAs($user, ['*']);
+        $user = $this->actingAsTaller(['password' => Hash::make('secret123')]);
 
         $response = $this->putJson('/api/auth/password', [
             'current_password' => 'wrong',
@@ -69,8 +69,7 @@ class AuthTest extends TestCase
 
     public function test_update_password_changes_it_when_current_password_matches(): void
     {
-        $user = User::factory()->create(['password' => Hash::make('secret123')]);
-        Sanctum::actingAs($user, ['*']);
+        $user = $this->actingAsTaller(['password' => Hash::make('secret123')]);
 
         $response = $this->putJson('/api/auth/password', [
             'current_password' => 'secret123',

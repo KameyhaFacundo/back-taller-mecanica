@@ -3,9 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Cliente;
-use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 class PaginationTest extends TestCase
@@ -14,7 +12,7 @@ class PaginationTest extends TestCase
 
     public function test_clientes_index_returns_a_paginator_shape(): void
     {
-        Sanctum::actingAs(User::factory()->create(['role' => 'admin']), ['*']);
+        $this->actingAsTaller();
 
         Cliente::create(['nombre' => 'Cliente A'])->telefonos()->create(['telefono' => '111']);
         Cliente::create(['nombre' => 'Cliente B'])->telefonos()->create(['telefono' => '222']);
@@ -30,7 +28,7 @@ class PaginationTest extends TestCase
 
     public function test_clientes_index_respects_the_q_search_param(): void
     {
-        Sanctum::actingAs(User::factory()->create(['role' => 'admin']), ['*']);
+        $this->actingAsTaller();
 
         Cliente::create(['nombre' => 'Claudio Perez'])->telefonos()->create(['telefono' => '111']);
         Cliente::create(['nombre' => 'Martín Gómez'])->telefonos()->create(['telefono' => '222']);

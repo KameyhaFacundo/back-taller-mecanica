@@ -14,6 +14,7 @@ class MovimientoCajaLedgerTest extends TestCase
 
     public function test_a_paid_compra_mirrors_into_an_egreso_movimiento(): void
     {
+        $this->bindTaller();
         $proveedor = Proveedor::create(['nombre' => 'Repuestos SA']);
 
         $compra = Compra::create([
@@ -31,6 +32,7 @@ class MovimientoCajaLedgerTest extends TestCase
 
     public function test_marking_a_compra_pendiente_removes_the_mirrored_movimiento(): void
     {
+        $this->bindTaller();
         $proveedor = Proveedor::create(['nombre' => 'Repuestos SA']);
         $compra = Compra::create(['proveedor_id' => $proveedor->id, 'fecha' => now(), 'importe' => 5000, 'estado_pago' => 'pagado']);
 
@@ -41,6 +43,7 @@ class MovimientoCajaLedgerTest extends TestCase
 
     public function test_deleting_a_compra_removes_its_mirrored_movimiento(): void
     {
+        $this->bindTaller();
         $proveedor = Proveedor::create(['nombre' => 'Repuestos SA']);
         $compra = Compra::create(['proveedor_id' => $proveedor->id, 'fecha' => now(), 'importe' => 5000, 'estado_pago' => 'pagado']);
 

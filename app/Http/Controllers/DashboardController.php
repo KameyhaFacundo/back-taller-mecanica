@@ -6,6 +6,7 @@ use App\Models\Cliente;
 use App\Models\OrdenTrabajo;
 use App\Models\Repuesto;
 use App\Models\Turno;
+use App\Support\CurrentTaller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -17,18 +18,21 @@ class DashboardController extends Controller
     public function index(Request $request): JsonResponse
     {
         $rango = in_array($request->query('rango'), self::RANGOS, true) ? $request->query('rango') : 'semana';
+        $tallerId = app(CurrentTaller::class)->id();
 
         // Hit on every login/navigation but doesn't need to be second-fresh —
         // short TTL protects the DB even if a query below isn't perfectly tuned.
-        // Cache key includes rango so switching the filter doesn't serve a
-        // stale range from a previous selection.
-        $payload = Cache::remember("dashboard:index:{$rango}", 30, fn () => $this->build($rango));
+        // Cache key includes rango and taller_id so switching the filter
+        // doesn't serve a stale range, and one taller never gets served
+        // another taller's cached dashboard.
+        $payload = Cache::remember("dashboard:index:{$tallerId}:{$rango}", 30, fn () => $this->build($rango));
 
         return response()->json($payload);
     }
 
     private function build(string $rango): array
     {
+        $tallerId = app(CurrentTaller::class)->id();
         $hoyInicio = now()->startOfDay();
         $hoyFin = now()->endOfDay();
 
@@ -103,8 +107,8 @@ class DashboardController extends Controller
         $cobrosPendientes = OrdenTrabajo::query()
             ->where('estado', 'entregado')
             ->whereRaw(
-                '(select coalesce(sum(io.cantidad * io.precio), 0) from items_orden io where io.orden_id = ordenes_trabajo.id)
-                   > (select coalesce(sum(m.monto), 0) from movimientos_caja m where m.orden_id = ordenes_trabajo.id and m.tipo = \'ingreso\')'
+                "(select coalesce(sum(io.cantidad * io.precio), 0) from items_orden io where io.orden_id = ordenes_trabajo.id and io.taller_id = {$tallerId})
+                   > (select coalesce(sum(m.monto), 0) from movimientos_caja m where m.orden_id = ordenes_trabajo.id and m.tipo = 'ingreso' and m.taller_id = {$tallerId})"
             )
             ->with(['vehiculo', 'cliente', 'items', 'pagos'])
             ->orderByDesc('id')
@@ -138,17 +142,18 @@ class DashboardController extends Controller
                 // activo (por asignar o confirmado): pendientes de agendar.
                 'clientes_sin_turno' => Cliente::query()
                     ->whereRaw(
-                        'NOT EXISTS (
+                        "NOT EXISTS (
                             SELECT 1
                               FROM turnos t
-                             WHERE t.estado IN (\'pendiente_asignar\', \'confirmado\')
+                             WHERE t.estado IN ('pendiente_asignar', 'confirmado')
+                               AND t.taller_id = {$tallerId}
                                AND (t.cliente_id = clientes.id
                                     OR t.vehiculo_id IN (
                                         SELECT cv.vehiculo_id
                                           FROM cliente_vehiculo cv
                                          WHERE cv.cliente_id = clientes.id
                                     ))
-                        )'
+                        )"
                     )
                     ->count(),
             ],

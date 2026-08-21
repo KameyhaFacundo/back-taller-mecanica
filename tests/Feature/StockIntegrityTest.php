@@ -5,10 +5,8 @@ namespace Tests\Feature;
 use App\Models\Cliente;
 use App\Models\OrdenTrabajo;
 use App\Models\Repuesto;
-use App\Models\User;
 use App\Models\Vehiculo;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 class StockIntegrityTest extends TestCase
@@ -17,7 +15,7 @@ class StockIntegrityTest extends TestCase
 
     public function test_creating_an_order_with_a_repuesto_item_decrements_stock(): void
     {
-        Sanctum::actingAs(User::factory()->create(['role' => 'admin']), ['*']);
+        $this->actingAsTaller();
 
         $cliente = Cliente::create(['nombre' => 'Claudio']);
         $cliente->telefonos()->create(['telefono' => '111']);
@@ -37,7 +35,7 @@ class StockIntegrityTest extends TestCase
 
     public function test_deleting_an_order_restores_the_stock_it_consumed(): void
     {
-        Sanctum::actingAs(User::factory()->create(['role' => 'admin']), ['*']);
+        $this->actingAsTaller();
 
         $cliente = Cliente::create(['nombre' => 'Claudio']);
         $cliente->telefonos()->create(['telefono' => '111']);

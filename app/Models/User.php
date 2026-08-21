@@ -4,6 +4,7 @@ namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
@@ -21,7 +22,6 @@ class User extends Authenticatable
         'name',
         'email',
         'password',
-        'role',
     ];
 
     protected $hidden = [
@@ -29,16 +29,22 @@ class User extends Authenticatable
         'remember_token',
     ];
 
-    protected function casts(): array
+    // Laravel 10 (this app's version) only reads casts from the $casts
+    // property, not the Laravel-11-only casts() method — kept as a plain
+    // property so the 'hashed' cast actually takes effect.
+    protected $casts = [
+        'email_verified_at' => 'datetime',
+        'password' => 'hashed',
+        'is_superadmin' => 'boolean',
+    ];
+
+    public function talleres(): BelongsToMany
     {
-        return [
-            'email_verified_at' => 'datetime',
-            'password' => 'hashed',
-        ];
+        return $this->belongsToMany(Taller::class, 'taller_user')->withPivot('role')->withTimestamps();
     }
 
-    public function isAdmin(): bool
+    public function isAdminOf(int $tallerId): bool
     {
-        return $this->role === 'admin';
+        return $this->talleres->firstWhere('id', $tallerId)?->pivot->role === 'admin';
     }
 }

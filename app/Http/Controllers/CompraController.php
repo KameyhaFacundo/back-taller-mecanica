@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Compra;
 use App\Models\Repuesto;
+use App\Support\CurrentTaller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -112,11 +113,11 @@ class CompraController extends Controller
         DB::transaction(function () use ($request, &$creados, &$errores) {
             foreach ($request->input('rows') as $index => $row) {
                 $validator = Validator::make($row, [
-                    'proveedor_id' => ['required', 'exists:proveedores,id'],
+                    'proveedor_id' => ['required', Rule::exists('proveedores', 'id')->where('taller_id', app(CurrentTaller::class)->id())],
                     'fecha' => ['required', 'date'],
                     'estado_pago' => ['sometimes', Rule::in(['pendiente', 'pagado'])],
                     'items' => ['required', 'array', 'min:1'],
-                    'items.*.repuesto_id' => ['nullable', 'exists:repuestos,id'],
+                    'items.*.repuesto_id' => ['nullable', Rule::exists('repuestos', 'id')->where('taller_id', app(CurrentTaller::class)->id())],
                     'items.*.descripcion' => ['nullable', 'string', 'max:255'],
                     'items.*.cantidad' => ['required', 'integer', 'min:1'],
                     'items.*.precio' => ['required', 'numeric', 'min:0'],
@@ -145,12 +146,12 @@ class CompraController extends Controller
     private function validateData(Request $request, ?Compra $compra = null): array
     {
         return $request->validate([
-            'proveedor_id' => ['required', 'exists:proveedores,id'],
+            'proveedor_id' => ['required', Rule::exists('proveedores', 'id')->where('taller_id', app(CurrentTaller::class)->id())],
             'fecha' => ['required', 'date'],
             'importe' => ['sometimes', 'numeric', 'min:0'],
             'estado_pago' => ['sometimes', Rule::in(['pendiente', 'pagado'])],
             'items' => ['sometimes', 'array'],
-            'items.*.repuesto_id' => ['nullable', 'exists:repuestos,id'],
+            'items.*.repuesto_id' => ['nullable', Rule::exists('repuestos', 'id')->where('taller_id', app(CurrentTaller::class)->id())],
             'items.*.descripcion' => ['nullable', 'string', 'max:255'],
             'items.*.cantidad' => ['required', 'integer', 'min:1'],
             'items.*.precio' => ['required', 'numeric', 'min:0'],

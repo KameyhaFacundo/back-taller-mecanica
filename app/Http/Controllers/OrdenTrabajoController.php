@@ -6,6 +6,7 @@ use App\Models\ItemOrden;
 use App\Models\OrdenTrabajo;
 use App\Models\Repuesto;
 use App\Models\Vehiculo;
+use App\Support\CurrentTaller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -172,17 +173,19 @@ class OrdenTrabajoController extends Controller
 
     private function validateData(Request $request, ?OrdenTrabajo $orden = null): array
     {
+        $tallerId = app(CurrentTaller::class)->id();
+
         return $request->validate([
-            'turno_id' => ['nullable', 'exists:turnos,id'],
-            'vehiculo_id' => ['required', 'exists:vehiculos,id'],
-            'cliente_id' => ['nullable', 'exists:clientes,id'],
-            'asignado_a' => ['nullable', 'exists:users,id'],
+            'turno_id' => ['nullable', Rule::exists('turnos', 'id')->where('taller_id', $tallerId)],
+            'vehiculo_id' => ['required', Rule::exists('vehiculos', 'id')->where('taller_id', $tallerId)],
+            'cliente_id' => ['nullable', Rule::exists('clientes', 'id')->where('taller_id', $tallerId)],
+            'asignado_a' => ['nullable', Rule::exists('taller_user', 'user_id')->where('taller_id', $tallerId)],
             'estado' => ['sometimes', Rule::in(['pendiente', 'en_ejecucion', 'terminado', 'entregado'])],
             'fecha_inicio' => ['nullable', 'date'],
             'fecha_fin' => ['nullable', 'date', 'after_or_equal:fecha_inicio'],
             'items' => ['sometimes', 'array'],
-            'items.*.id' => ['nullable', 'integer', 'exists:items_orden,id'],
-            'items.*.repuesto_id' => ['nullable', 'exists:repuestos,id'],
+            'items.*.id' => ['nullable', 'integer', Rule::exists('items_orden', 'id')->where('taller_id', $tallerId)],
+            'items.*.repuesto_id' => ['nullable', Rule::exists('repuestos', 'id')->where('taller_id', $tallerId)],
             'items.*.tipo' => ['required', Rule::in(['repuesto', 'mano_obra'])],
             'items.*.cantidad' => ['required', 'integer', 'min:1'],
             'items.*.precio' => ['required', 'numeric', 'min:0'],

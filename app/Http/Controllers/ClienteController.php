@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Cliente;
 use App\Models\Vehiculo;
+use App\Support\CurrentTaller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -177,7 +178,7 @@ class ClienteController extends Controller
                     [
                         'nombre' => ['required', 'string', 'max:255'],
                         'telefonos' => ['required', 'array', 'min:1'],
-                        'telefonos.*' => ['required', 'string', 'max:50', 'distinct', Rule::unique('cliente_telefonos', 'telefono')],
+                        'telefonos.*' => ['required', 'string', 'max:50', 'distinct', Rule::unique('cliente_telefonos', 'telefono')->where('taller_id', app(CurrentTaller::class)->id())],
                         'emails' => ['sometimes', 'array'],
                         'emails.*' => ['required', 'email', 'max:255', 'distinct'],
                     ]
@@ -203,29 +204,39 @@ class ClienteController extends Controller
     {
         // Solo órdenes entregadas: se cobra al entregar, así que el trabajo en
         // curso (pendiente/en_ejecucion/terminado) todavía no es una deuda.
-        return <<<'SQL'
+        // taller_id se repite explícito en cada join: estas subqueries no
+        // pasan por el scope global de Eloquent (son SQL crudo).
+        $tallerId = app(CurrentTaller::class)->id();
+
+        return <<<SQL
             SELECT COALESCE(SUM(
                 (SELECT COALESCE(SUM(io.cantidad * io.precio), 0)
                    FROM items_orden io
-                  WHERE io.orden_id = ordenes_trabajo.id)
+                  WHERE io.orden_id = ordenes_trabajo.id
+                    AND io.taller_id = {$tallerId})
                 - (SELECT COALESCE(SUM(mc.monto), 0)
                    FROM movimientos_caja mc
                   WHERE mc.orden_id = ordenes_trabajo.id
-                    AND mc.tipo = 'ingreso')
+                    AND mc.tipo = 'ingreso'
+                    AND mc.taller_id = {$tallerId})
             ), 0)
               FROM ordenes_trabajo
              WHERE ordenes_trabajo.cliente_id = clientes.id
                AND ordenes_trabajo.estado = 'entregado'
+               AND ordenes_trabajo.taller_id = {$tallerId}
         SQL;
     }
 
     private function tieneTurnoSql(): string
     {
-        return <<<'SQL'
+        $tallerId = app(CurrentTaller::class)->id();
+
+        return <<<SQL
             EXISTS (
                 SELECT 1
                   FROM turnos t
                  WHERE t.estado IN ('pendiente_asignar', 'confirmado')
+                   AND t.taller_id = {$tallerId}
                    AND (t.cliente_id = clientes.id
                         OR t.vehiculo_id IN (
                             SELECT cv.vehiculo_id
@@ -239,6 +250,7 @@ class ClienteController extends Controller
     private function validateData(Request $request, ?Cliente $cliente = null): array
     {
         $telefonoUnique = Rule::unique('cliente_telefonos', 'telefono')
+            ->where('taller_id', app(CurrentTaller::class)->id())
             ->where(fn ($query) => $cliente ? $query->where('cliente_id', '<>', $cliente->id) : $query);
 
         return $request->validate([

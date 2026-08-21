@@ -3,9 +3,11 @@
 namespace Tests\Feature;
 
 use App\Models\Cliente;
+use App\Models\Configuracion;
 use App\Models\Servicio;
 use App\Models\Turno;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Tests\TestCase;
 
 class WhatsAppTurnoTest extends TestCase
@@ -58,8 +60,71 @@ class WhatsAppTurnoTest extends TestCase
             ->assertOk();
     }
 
+    public function test_webhook_rutea_el_mensaje_al_taller_dueno_del_numero(): void
+    {
+        config(['services.whatsapp.app_secret' => 'app-secret']);
+
+        $tallerA = $this->bindTaller();
+        Configuracion::create(['nombre_negocio' => 'Taller A', 'whatsapp_phone_number_id' => '111222333']);
+        $servicioA = Servicio::create(['nombre' => 'Unico de A', 'duracion_min' => 30, 'precio_base' => 100, 'autogestionable' => true]);
+
+        // Otro taller con su propio número y su propio servicio — si el
+        // ruteo fallara y todo cayera al mismo contexto, el bot vería (o
+        // mezclaría) los servicios de este taller B también.
+        $this->bindTaller();
+        Configuracion::create(['nombre_negocio' => 'Taller B', 'whatsapp_phone_number_id' => '999888777']);
+        Servicio::create(['nombre' => 'Unico de B', 'duracion_min' => 30, 'precio_base' => 100, 'autogestionable' => true]);
+
+        $body = $this->payloadWhatsapp('111222333', self::TELEFONO, 'hola');
+        $firma = 'sha256='.hash_hmac('sha256', json_encode($body), 'app-secret');
+
+        $this->postJson('/api/publico/whatsapp/webhook', $body, ['X-Hub-Signature-256' => $firma])
+            ->assertOk()
+            ->assertJson(['recibidos' => 1]);
+
+        $sesion = Cache::get('bot_wa_'.self::TELEFONO);
+        $this->assertSame([$servicioA->id], $sesion['servicios'] ?? null, 'El bot debe quedar armado solo con el servicio del taller dueño del número.');
+    }
+
+    public function test_webhook_ignora_mensajes_de_un_numero_sin_taller_asignado(): void
+    {
+        config(['services.whatsapp.app_secret' => 'app-secret']);
+
+        $body = $this->payloadWhatsapp('numero-no-registrado', self::TELEFONO, 'hola');
+        $firma = 'sha256='.hash_hmac('sha256', json_encode($body), 'app-secret');
+
+        $this->postJson('/api/publico/whatsapp/webhook', $body, ['X-Hub-Signature-256' => $firma])
+            ->assertOk()
+            ->assertJson(['recibidos' => 0]);
+
+        $this->assertNull(Cache::get('bot_wa_'.self::TELEFONO), 'Un número no asignado a ningún taller no debe procesar nada.');
+    }
+
+    private function payloadWhatsapp(string $phoneNumberId, string $telefono, string $mensaje): array
+    {
+        return [
+            'object' => 'whatsapp_business_account',
+            'entry' => [[
+                'id' => 'entry-1',
+                'changes' => [[
+                    'field' => 'messages',
+                    'value' => [
+                        'metadata' => ['phone_number_id' => $phoneNumberId],
+                        'messages' => [[
+                            'id' => 'wamid.'.uniqid(),
+                            'from' => $telefono,
+                            'type' => 'text',
+                            'text' => ['body' => $mensaje],
+                        ]],
+                    ],
+                ]],
+            ]],
+        ];
+    }
+
     public function test_cliente_nuevo_reserva_un_turno_por_whatsapp(): void
     {
+        $this->bindLegacyTaller();
         $servicio = Servicio::create([
             'nombre' => 'Cambio de aceite',
             'duracion_min' => 60,
@@ -105,6 +170,7 @@ class WhatsAppTurnoTest extends TestCase
 
     public function test_cliente_existente_confirma_directo_sin_reescribir_datos(): void
     {
+        $this->bindLegacyTaller();
         $servicio = Servicio::create([
             'nombre' => 'Diagnóstico',
             'duracion_min' => 30,

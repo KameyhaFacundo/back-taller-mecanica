@@ -3,10 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Models\Repuesto;
+use App\Support\CurrentTaller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 
 class RepuestoController extends Controller
 {
@@ -27,7 +29,7 @@ class RepuestoController extends Controller
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'proveedor_id' => ['nullable', 'exists:proveedores,id'],
+            'proveedor_id' => ['nullable', Rule::exists('proveedores', 'id')->where('taller_id', app(CurrentTaller::class)->id())],
             'nombre' => ['required', 'string', 'max:255'],
             'stock_actual' => ['required', 'integer', 'min:0'],
             'stock_minimo' => ['required', 'integer', 'min:0'],
@@ -48,7 +50,7 @@ class RepuestoController extends Controller
     public function update(Request $request, Repuesto $repuesto): JsonResponse
     {
         $data = $request->validate([
-            'proveedor_id' => ['nullable', 'exists:proveedores,id'],
+            'proveedor_id' => ['nullable', Rule::exists('proveedores', 'id')->where('taller_id', app(CurrentTaller::class)->id())],
             'nombre' => ['sometimes', 'string', 'max:255'],
             'stock_actual' => ['sometimes', 'integer', 'min:0'],
             'stock_minimo' => ['sometimes', 'integer', 'min:0'],
@@ -78,7 +80,7 @@ class RepuestoController extends Controller
         DB::transaction(function () use ($request, &$creados, &$errores) {
             foreach ($request->input('rows') as $index => $row) {
                 $validator = Validator::make($row, [
-                    'proveedor_id' => ['nullable', 'exists:proveedores,id'],
+                    'proveedor_id' => ['nullable', Rule::exists('proveedores', 'id')->where('taller_id', app(CurrentTaller::class)->id())],
                     'nombre' => ['required', 'string', 'max:255'],
                     'stock_actual' => ['required', 'integer', 'min:0'],
                     'stock_minimo' => ['required', 'integer', 'min:0'],

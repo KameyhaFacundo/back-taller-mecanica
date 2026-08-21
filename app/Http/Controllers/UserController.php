@@ -2,26 +2,36 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Taller;
 use App\Models\User;
+use App\Support\CurrentTaller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class UserController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $query = User::orderBy('name');
+        $taller = $this->tallerActivo();
+
+        $query = User::whereHas('talleres', fn ($q) => $q->where('talleres.id', $taller->id))
+            ->with(['talleres' => fn ($q) => $q->where('talleres.id', $taller->id)])
+            ->orderBy('name');
 
         if ($request->filled('q')) {
             $q = $request->string('q');
             $query->where(fn ($qq) => $qq->where('name', 'like', "%{$q}%")->orWhere('email', 'like', "%{$q}%"));
         }
 
-        return response()->json($query->paginate($request->integer('per_page', 25)));
+        $paginator = $query->paginate($request->integer('per_page', 25));
+        $paginator->getCollection()->transform(fn (User $user) => $this->conRolActivo($user, $taller));
+
+        return response()->json($paginator);
     }
 
     /**
@@ -31,30 +41,58 @@ class UserController extends Controller
      */
     public function opciones(): JsonResponse
     {
-        return response()->json(User::orderBy('name')->get(['id', 'name', 'role']));
+        $taller = $this->tallerActivo();
+
+        $usuarios = User::whereHas('talleres', fn ($q) => $q->where('talleres.id', $taller->id))
+            ->with(['talleres' => fn ($q) => $q->where('talleres.id', $taller->id)])
+            ->orderBy('name')
+            ->get(['id', 'name']);
+
+        return response()->json($usuarios->map(fn (User $user) => $this->conRolActivo($user, $taller))->values());
     }
 
     public function store(Request $request): JsonResponse
     {
+        $taller = $this->tallerActivo();
+
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'email', Rule::unique('users', 'email')],
-            'password' => ['required', 'string', 'min:6'],
+            'email' => ['required', 'email'],
+            'password' => ['nullable', 'string', 'min:6'],
             'role' => ['sometimes', Rule::in(['admin', 'empleado'])],
         ]);
 
-        $user = User::create([
-            'name' => $data['name'],
-            'email' => $data['email'],
-            'password' => Hash::make($data['password']),
-            'role' => $data['role'] ?? 'empleado',
-        ]);
+        $role = $data['role'] ?? 'empleado';
+        $user = User::where('email', $data['email'])->first();
 
-        return response()->json($user, 201);
+        if ($user) {
+            if ($user->talleres()->where('talleres.id', $taller->id)->exists()) {
+                return response()->json(['message' => 'Ese usuario ya pertenece a este taller.'], 409);
+            }
+        } else {
+            if (empty($data['password'])) {
+                throw ValidationException::withMessages([
+                    'password' => ['La contraseña es obligatoria para dar de alta un usuario nuevo.'],
+                ]);
+            }
+
+            $user = User::create([
+                'name' => $data['name'],
+                'email' => $data['email'],
+                'password' => Hash::make($data['password']),
+            ]);
+        }
+
+        $taller->usuarios()->attach($user->id, ['role' => $role]);
+
+        return response()->json($this->conRolActivo($user, $taller), 201);
     }
 
     public function update(Request $request, User $user): JsonResponse
     {
+        $taller = $this->tallerActivo();
+        $this->asegurarMiembro($user, $taller);
+
         $data = $request->validate([
             'name' => ['sometimes', 'string', 'max:255'],
             'email' => ['sometimes', 'email', Rule::unique('users', 'email')->ignore($user->id)],
@@ -62,13 +100,22 @@ class UserController extends Controller
             'role' => ['sometimes', Rule::in(['admin', 'empleado'])],
         ]);
 
+        $role = $data['role'] ?? null;
+        unset($data['role']);
+
         if (! empty($data['password'])) {
             $data['password'] = Hash::make($data['password']);
         }
 
-        $user->update($data);
+        if (! empty($data)) {
+            $user->update($data);
+        }
 
-        return response()->json($user);
+        if ($role) {
+            $taller->usuarios()->updateExistingPivot($user->id, ['role' => $role]);
+        }
+
+        return response()->json($this->conRolActivo($user->fresh(), $taller));
     }
 
     public function destroy(Request $request, User $user): JsonResponse
@@ -77,7 +124,14 @@ class UserController extends Controller
             return response()->json(['message' => 'No podés eliminar tu propio usuario.'], 422);
         }
 
-        $user->delete();
+        $taller = $this->tallerActivo();
+        $this->asegurarMiembro($user, $taller);
+
+        $taller->usuarios()->detach($user->id);
+
+        if ($user->talleres()->count() === 0) {
+            $user->delete();
+        }
 
         return response()->json(['message' => 'Usuario eliminado.']);
     }
@@ -86,15 +140,16 @@ class UserController extends Controller
     {
         $request->validate(['rows' => ['required', 'array']]);
 
+        $taller = $this->tallerActivo();
         $creados = 0;
         $errores = [];
 
-        DB::transaction(function () use ($request, &$creados, &$errores) {
+        DB::transaction(function () use ($request, $taller, &$creados, &$errores) {
             foreach ($request->input('rows') as $index => $row) {
                 $validator = Validator::make($row, [
                     'name' => ['required', 'string', 'max:255'],
-                    'email' => ['required', 'email', Rule::unique('users', 'email')],
-                    'password' => ['required', 'string', 'min:6'],
+                    'email' => ['required', 'email'],
+                    'password' => ['nullable', 'string', 'min:6'],
                     'role' => ['sometimes', Rule::in(['admin', 'empleado'])],
                 ]);
 
@@ -104,16 +159,50 @@ class UserController extends Controller
                 }
 
                 $data = $validator->validated();
-                User::create([
-                    'name' => $data['name'],
-                    'email' => $data['email'],
-                    'password' => Hash::make($data['password']),
-                    'role' => $data['role'] ?? 'empleado',
-                ]);
+                $role = $data['role'] ?? 'empleado';
+                $user = User::where('email', $data['email'])->first();
+
+                if ($user) {
+                    if ($user->talleres()->where('talleres.id', $taller->id)->exists()) {
+                        $errores[] = 'Fila '.($index + 1).': ese usuario ya pertenece a este taller.';
+                        continue;
+                    }
+                } elseif (empty($data['password'])) {
+                    $errores[] = 'Fila '.($index + 1).': la contraseña es obligatoria para un usuario nuevo.';
+                    continue;
+                } else {
+                    $user = User::create([
+                        'name' => $data['name'],
+                        'email' => $data['email'],
+                        'password' => Hash::make($data['password']),
+                    ]);
+                }
+
+                $taller->usuarios()->attach($user->id, ['role' => $role]);
                 $creados++;
             }
         });
 
         return response()->json(['creados' => $creados, 'fallos' => count($errores), 'errores' => $errores]);
+    }
+
+    private function tallerActivo(): Taller
+    {
+        return app(CurrentTaller::class)->taller();
+    }
+
+    private function asegurarMiembro(User $user, Taller $taller): void
+    {
+        if (! $user->talleres()->where('talleres.id', $taller->id)->exists()) {
+            abort(404);
+        }
+    }
+
+    private function conRolActivo(User $user, Taller $taller): User
+    {
+        $user->role = $user->talleres->first()?->pivot->role
+            ?? $user->talleres()->where('talleres.id', $taller->id)->first()?->pivot->role;
+
+        return $user->makeHidden('talleres');
     }
 }

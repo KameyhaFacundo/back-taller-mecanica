@@ -6,6 +6,7 @@ use App\Models\OrdenTrabajo;
 use App\Models\Presupuesto;
 use App\Models\Repuesto;
 use App\Models\Vehiculo;
+use App\Support\CurrentTaller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -156,15 +157,17 @@ class PresupuestoController extends Controller
 
     private function validateData(Request $request, ?Presupuesto $presupuesto = null): array
     {
+        $tallerId = app(CurrentTaller::class)->id();
+
         return $request->validate([
-            'vehiculo_id' => ['required', 'exists:vehiculos,id'],
-            'cliente_id' => ['nullable', 'exists:clientes,id'],
+            'vehiculo_id' => ['required', Rule::exists('vehiculos', 'id')->where('taller_id', $tallerId)],
+            'cliente_id' => ['nullable', Rule::exists('clientes', 'id')->where('taller_id', $tallerId)],
             'estado' => ['sometimes', Rule::in(['pendiente', 'aprobado', 'rechazado', 'convertido'])],
             'validez_dias' => ['nullable', 'integer', 'min:1', 'max:365'],
             'notas' => ['nullable', 'string', 'max:1000'],
             'items' => ['sometimes', 'array'],
-            'items.*.id' => ['nullable', 'integer', 'exists:items_presupuesto,id'],
-            'items.*.repuesto_id' => ['nullable', 'exists:repuestos,id'],
+            'items.*.id' => ['nullable', 'integer', Rule::exists('items_presupuesto', 'id')->where('taller_id', $tallerId)],
+            'items.*.repuesto_id' => ['nullable', Rule::exists('repuestos', 'id')->where('taller_id', $tallerId)],
             'items.*.tipo' => ['required', Rule::in(['repuesto', 'mano_obra'])],
             'items.*.cantidad' => ['required', 'integer', 'min:1'],
             'items.*.precio' => ['required', 'numeric', 'min:0'],

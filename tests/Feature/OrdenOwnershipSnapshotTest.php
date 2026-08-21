@@ -4,10 +4,8 @@ namespace Tests\Feature;
 
 use App\Models\Cliente;
 use App\Models\OrdenTrabajo;
-use App\Models\User;
 use App\Models\Vehiculo;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 class OrdenOwnershipSnapshotTest extends TestCase
@@ -16,7 +14,7 @@ class OrdenOwnershipSnapshotTest extends TestCase
 
     public function test_creating_an_order_snapshots_the_vehicles_current_owner(): void
     {
-        Sanctum::actingAs(User::factory()->create(['role' => 'admin']), ['*']);
+        $this->actingAsTaller();
 
         $original = Cliente::create(['nombre' => 'Claudio']);
         $original->telefonos()->create(['telefono' => '111']);
@@ -30,7 +28,7 @@ class OrdenOwnershipSnapshotTest extends TestCase
 
     public function test_reassigning_the_vehicle_does_not_rewrite_past_orders(): void
     {
-        Sanctum::actingAs(User::factory()->create(['role' => 'admin']), ['*']);
+        $this->actingAsTaller();
 
         $original = Cliente::create(['nombre' => 'Claudio']);
         $original->telefonos()->create(['telefono' => '111']);

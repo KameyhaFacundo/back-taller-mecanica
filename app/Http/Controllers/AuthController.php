@@ -2,14 +2,72 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Taller;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
 {
+    public function register(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'nombre_taller' => ['required', 'string', 'max:255'],
+            'name' => ['required', 'string', 'max:255'],
+            'email' => ['required', 'email', Rule::unique('users', 'email')],
+            'password' => ['required', 'string', 'min:6'],
+        ]);
+
+        $slugBase = Str::slug($data['nombre_taller']) ?: 'taller';
+        $slug = $slugBase;
+        $suffix = 1;
+        while (Taller::where('slug', $slug)->exists()) {
+            $suffix++;
+            $slug = "{$slugBase}-{$suffix}";
+        }
+
+        [$user, $taller] = DB::transaction(function () use ($data, $slug) {
+            $taller = Taller::create([
+                'nombre' => $data['nombre_taller'],
+                'slug' => $slug,
+            ]);
+
+            $user = User::create([
+                'name' => $data['name'],
+                'email' => $data['email'],
+                'password' => Hash::make($data['password']),
+            ]);
+
+            $taller->usuarios()->attach($user->id, ['role' => 'admin']);
+
+            return [$user, $taller];
+        });
+
+        $expiresIn = (config('sanctum.expiration') ?: 720) * 60;
+        $token = $user->createToken('panel', ['*']);
+
+        return response()->json([
+            'token' => [
+                'access_token' => $token->plainTextToken,
+                'token_type' => 'Bearer',
+                'expires_in' => $expiresIn,
+                'expires_at' => now()->addSeconds($expiresIn)->toISOString(),
+            ],
+            'user' => $user,
+            'memberships' => [[
+                'taller_id' => $taller->id,
+                'nombre' => $taller->nombre,
+                'slug' => $taller->slug,
+                'role' => 'admin',
+            ]],
+        ], 201);
+    }
+
     public function login(Request $request): JsonResponse
     {
         $credentials = $request->validate([
@@ -36,12 +94,28 @@ class AuthController extends Controller
                 'expires_at' => now()->addSeconds($expiresIn)->toISOString(),
             ],
             'user' => $user,
+            'memberships' => $this->memberships($user),
         ]);
     }
 
     public function me(Request $request): JsonResponse
     {
-        return response()->json($request->user());
+        $user = $request->user();
+
+        return response()->json([
+            ...$user->toArray(),
+            'memberships' => $this->memberships($user),
+        ]);
+    }
+
+    private function memberships(User $user): array
+    {
+        return $user->talleres->map(fn (Taller $taller) => [
+            'taller_id' => $taller->id,
+            'nombre' => $taller->nombre,
+            'slug' => $taller->slug,
+            'role' => $taller->pivot->role,
+        ])->all();
     }
 
     public function logout(Request $request): JsonResponse

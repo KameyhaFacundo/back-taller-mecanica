@@ -14,6 +14,7 @@ class SoftDeleteSafetyTest extends TestCase
 
     public function test_deleting_a_cliente_preserves_their_vehicles_and_orders(): void
     {
+        $this->bindTaller();
         $cliente = Cliente::create(['nombre' => 'Claudio']);
         $cliente->telefonos()->create(['telefono' => '111']);
         $vehiculo = Vehiculo::create(['cliente_id' => $cliente->id, 'marca' => 'Fiat', 'modelo' => 'Cronos', 'patente' => 'AB123CD']);

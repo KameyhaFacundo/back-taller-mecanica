@@ -3,8 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Models\Modelo;
+use App\Support\CurrentTaller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class ModeloController extends Controller
 {
@@ -34,7 +36,7 @@ class ModeloController extends Controller
     {
         $data = $request->validate([
             'nombre' => ['required', 'string', 'max:100'],
-            'marca_id' => ['sometimes', 'nullable', 'integer', 'exists:marcas,id'],
+            'marca_id' => ['sometimes', 'nullable', 'integer', Rule::exists('marcas', 'id')->where('taller_id', app(CurrentTaller::class)->id())],
         ]);
 
         $nombre = trim($data['nombre']);

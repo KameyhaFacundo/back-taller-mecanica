@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\MovimientoCaja;
 use App\Models\OrdenTrabajo;
+use App\Support\CurrentTaller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -48,7 +49,7 @@ class MovimientoCajaController extends Controller
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'orden_id' => ['required', 'exists:ordenes_trabajo,id'],
+            'orden_id' => ['required', Rule::exists('ordenes_trabajo', 'id')->where('taller_id', app(CurrentTaller::class)->id())],
             'monto' => ['required', 'numeric', 'min:0.01'],
             'metodo' => ['sometimes', Rule::in(['efectivo', 'transferencia', 'tarjeta', 'mercadopago', 'otro'])],
             'fecha' => ['sometimes', 'date'],
@@ -92,6 +93,7 @@ class MovimientoCajaController extends Controller
     {
         $desde = $request->date('desde') ?? now()->startOfMonth();
         $hasta = $request->date('hasta') ?? now()->endOfDay();
+        $tallerId = app(CurrentTaller::class)->id();
 
         $ingresos = (float) MovimientoCaja::where('tipo', 'ingreso')
             ->whereBetween('fecha', [$desde, $hasta])->sum('monto');
@@ -121,8 +123,8 @@ class MovimientoCajaController extends Controller
             'cobros_pendientes' => OrdenTrabajo::query()
                 ->where('estado', 'entregado')
                 ->whereRaw(
-                    '(select coalesce(sum(io.cantidad * io.precio), 0) from items_orden io where io.orden_id = ordenes_trabajo.id)
-                       > (select coalesce(sum(m.monto), 0) from movimientos_caja m where m.orden_id = ordenes_trabajo.id and m.tipo = \'ingreso\')'
+                    "(select coalesce(sum(io.cantidad * io.precio), 0) from items_orden io where io.orden_id = ordenes_trabajo.id and io.taller_id = {$tallerId})
+                       > (select coalesce(sum(m.monto), 0) from movimientos_caja m where m.orden_id = ordenes_trabajo.id and m.tipo = 'ingreso' and m.taller_id = {$tallerId})"
                 )
                 ->with(['vehiculo.cliente', 'cliente', 'items', 'pagos'])
                 ->orderByDesc('id')

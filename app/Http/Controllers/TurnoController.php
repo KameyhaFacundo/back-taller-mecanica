@@ -8,6 +8,7 @@ use App\Models\Servicio;
 use App\Models\Turno;
 use App\Models\Vehiculo;
 use App\Services\DisponibilidadService;
+use App\Support\CurrentTaller;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -117,11 +118,13 @@ class TurnoController extends Controller
      */
     public function disponibilidad(Request $request): JsonResponse
     {
+        $tallerId = app(CurrentTaller::class)->id();
+
         $request->validate([
             'fecha' => ['required', 'date'],
-            'servicio_id' => ['nullable', 'exists:servicios,id'],
+            'servicio_id' => ['nullable', Rule::exists('servicios', 'id')->where('taller_id', $tallerId)],
             'servicios' => ['nullable', 'array'],
-            'servicios.*' => ['exists:servicios,id'],
+            'servicios.*' => [Rule::exists('servicios', 'id')->where('taller_id', $tallerId)],
         ]);
 
         $servicioIds = $this->resolverServicios($request->only(['servicio_id', 'servicios']));
@@ -151,7 +154,7 @@ class TurnoController extends Controller
         }
 
         $data = $request->validate([
-            'asignado_a' => ['nullable', 'exists:users,id'],
+            'asignado_a' => ['nullable', Rule::exists('taller_user', 'user_id')->where('taller_id', app(CurrentTaller::class)->id())],
         ]);
 
         $turno->load('servicios');
@@ -195,9 +198,9 @@ class TurnoController extends Controller
             'marca' => ['required', 'string', 'max:255'],
             'modelo' => ['required', 'string', 'max:255'],
             'patente' => ['required', 'string', 'max:20'],
-            'servicio_id' => ['sometimes', 'nullable', 'integer', 'exists:servicios,id'],
+            'servicio_id' => ['sometimes', 'nullable', 'integer', Rule::exists('servicios', 'id')->where('taller_id', app(CurrentTaller::class)->id())],
             'servicios' => ['sometimes', 'array'],
-            'servicios.*' => ['integer', 'exists:servicios,id'],
+            'servicios.*' => ['integer', Rule::exists('servicios', 'id')->where('taller_id', app(CurrentTaller::class)->id())],
             'servicio_libre' => ['nullable', 'string', 'max:255'],
             'fecha_hora' => ['required', 'date', 'after:now'],
         ]);
@@ -284,11 +287,13 @@ class TurnoController extends Controller
      */
     public function disponibilidadPublica(Request $request): JsonResponse
     {
+        $tallerId = app(CurrentTaller::class)->id();
+
         $request->validate([
             'fecha' => ['required', 'date'],
-            'servicio_id' => ['nullable', 'exists:servicios,id'],
+            'servicio_id' => ['nullable', Rule::exists('servicios', 'id')->where('taller_id', $tallerId)],
             'servicios' => ['nullable', 'array'],
-            'servicios.*' => ['exists:servicios,id'],
+            'servicios.*' => [Rule::exists('servicios', 'id')->where('taller_id', $tallerId)],
             'duracion_min' => ['nullable', 'integer', 'min:1', 'max:1440'],
         ]);
 
@@ -322,9 +327,11 @@ class TurnoController extends Controller
 
         DB::transaction(function () use ($request, &$creados, &$errores) {
             foreach ($request->input('rows') as $index => $row) {
+                $tallerId = app(CurrentTaller::class)->id();
+
                 $validator = Validator::make($row, [
-                    'vehiculo_id' => ['required', 'exists:vehiculos,id'],
-                    'servicio_id' => ['required', 'exists:servicios,id'],
+                    'vehiculo_id' => ['required', Rule::exists('vehiculos', 'id')->where('taller_id', $tallerId)],
+                    'servicio_id' => ['required', Rule::exists('servicios', 'id')->where('taller_id', $tallerId)],
                     'fecha_hora' => ['required', 'date'],
                 ]);
 
@@ -346,12 +353,14 @@ class TurnoController extends Controller
 
     private function validateData(Request $request, ?Turno $turno = null): array
     {
+        $tallerId = app(CurrentTaller::class)->id();
+
         return $request->validate([
-            'vehiculo_id' => ['required', 'exists:vehiculos,id'],
-            'cliente_id' => ['nullable', 'exists:clientes,id'],
-            'servicio_id' => ['sometimes', 'nullable', 'exists:servicios,id'],
+            'vehiculo_id' => ['required', Rule::exists('vehiculos', 'id')->where('taller_id', $tallerId)],
+            'cliente_id' => ['nullable', Rule::exists('clientes', 'id')->where('taller_id', $tallerId)],
+            'servicio_id' => ['sometimes', 'nullable', Rule::exists('servicios', 'id')->where('taller_id', $tallerId)],
             'servicios' => ['sometimes', 'array'],
-            'servicios.*' => ['exists:servicios,id'],
+            'servicios.*' => [Rule::exists('servicios', 'id')->where('taller_id', $tallerId)],
             'fecha_hora' => ['required', 'date'],
             'estado' => ['sometimes', Rule::in(['pendiente_asignar', 'confirmado', 'cancelado', 'completado'])],
             'origen' => ['sometimes', Rule::in(['auto', 'manual'])],

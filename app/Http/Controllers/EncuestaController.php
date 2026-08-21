@@ -3,8 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Models\Encuesta;
+use App\Support\CurrentTaller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class EncuestaController extends Controller
 {
@@ -22,7 +24,7 @@ class EncuestaController extends Controller
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'orden_id' => ['required', 'exists:ordenes_trabajo,id'],
+            'orden_id' => ['required', Rule::exists('ordenes_trabajo', 'id')->where('taller_id', app(CurrentTaller::class)->id())],
             'puntaje' => ['required', 'integer', 'between:1,5'],
             'comentario' => ['nullable', 'string', 'max:1000'],
             'fecha' => ['required', 'date'],

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Vehiculo;
+use App\Support\CurrentTaller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -34,11 +35,11 @@ class VehiculoController extends Controller
         $request->merge(['patente' => mb_strtoupper(trim((string) $request->input('patente', '')))]);
 
         $data = $request->validate([
-            'cliente_id' => ['nullable', 'exists:clientes,id'],
+            'cliente_id' => ['nullable', Rule::exists('clientes', 'id')->where('taller_id', app(CurrentTaller::class)->id())],
             'marca' => ['required', 'string', 'max:100'],
             'modelo' => ['required', 'string', 'max:100'],
             'anio' => ['nullable', 'integer', 'min:1900', 'max:2100'],
-            'patente' => ['required', 'string', 'max:20', Rule::unique('vehiculos', 'patente')],
+            'patente' => ['required', 'string', 'max:20', Rule::unique('vehiculos', 'patente')->where('taller_id', app(CurrentTaller::class)->id())],
             'kilometros' => ['nullable', 'integer', 'min:0'],
             'imagen_url' => ['nullable', 'url', 'max:500'],
         ]);
@@ -68,11 +69,11 @@ class VehiculoController extends Controller
         }
 
         $data = $request->validate([
-            'cliente_id' => ['sometimes', 'exists:clientes,id'],
+            'cliente_id' => ['sometimes', Rule::exists('clientes', 'id')->where('taller_id', app(CurrentTaller::class)->id())],
             'marca' => ['sometimes', 'string', 'max:100'],
             'modelo' => ['sometimes', 'string', 'max:100'],
             'anio' => ['nullable', 'integer', 'min:1900', 'max:2100'],
-            'patente' => ['sometimes', 'string', 'max:20', Rule::unique('vehiculos', 'patente')->ignore($vehiculo->id)],
+            'patente' => ['sometimes', 'string', 'max:20', Rule::unique('vehiculos', 'patente')->where('taller_id', app(CurrentTaller::class)->id())->ignore($vehiculo->id)],
             'kilometros' => ['nullable', 'integer', 'min:0'],
             'imagen_url' => ['nullable', 'url', 'max:500'],
         ]);
@@ -109,11 +110,11 @@ class VehiculoController extends Controller
             foreach ($request->input('rows') as $index => $row) {
                 $row['patente'] = mb_strtoupper(trim((string) ($row['patente'] ?? '')));
                 $validator = Validator::make($row, [
-                    'cliente_id' => ['nullable', 'exists:clientes,id'],
+                    'cliente_id' => ['nullable', Rule::exists('clientes', 'id')->where('taller_id', app(CurrentTaller::class)->id())],
                     'marca' => ['required', 'string', 'max:100'],
                     'modelo' => ['required', 'string', 'max:100'],
                     'anio' => ['nullable', 'integer', 'min:1900', 'max:2100'],
-                    'patente' => ['required', 'string', 'max:20', Rule::unique('vehiculos', 'patente')],
+                    'patente' => ['required', 'string', 'max:20', Rule::unique('vehiculos', 'patente')->where('taller_id', app(CurrentTaller::class)->id())],
                     'kilometros' => ['nullable', 'integer', 'min:0'],
                     'imagen_url' => ['nullable', 'url', 'max:500'],
                 ]);

@@ -10,9 +10,9 @@ class RoleMiddleware
 {
     public function handle(Request $request, Closure $next, string ...$roles): Response
     {
-        $user = $request->user();
+        $activeRole = $request->attributes->get('taller_role');
 
-        if (! $user || ! in_array($user->role, $roles, true)) {
+        if (! $activeRole || ! in_array($activeRole, $roles, true)) {
             return response()->json(['message' => 'No tenés permisos para realizar esta acción.'], 403);
         }
 
