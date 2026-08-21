@@ -38,6 +38,13 @@ class ResolveTaller
             }
         }
 
+        // El login ya bloquea entrar a un taller pausado, pero un token ya
+        // emitido seguía funcionando sin límite: pausar un taller desde
+        // Superadmin no cortaba el acceso de quienes ya tenían sesión abierta.
+        if (! $taller->activo) {
+            return response()->json(['message' => 'Este taller está pausado. Contactá al administrador.'], 403);
+        }
+
         app(CurrentTaller::class)->set($taller);
         $request->attributes->set('taller_role', $taller->pivot->role);
 

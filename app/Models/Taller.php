@@ -20,12 +20,13 @@ class Taller extends Model
         'activo',
     ];
 
-    protected function casts(): array
-    {
-        return [
-            'activo' => 'boolean',
-        ];
-    }
+    // Laravel 10 no reconoce el método `casts()` (eso es sintaxis de Laravel
+    // 11) — con él, el cast se ignora en silencio y `activo` viaja como int
+    // (0/1) en vez de bool, rompiendo comparaciones estrictas como
+    // `taller.activo !== false` en el frontend. Debe ir como propiedad.
+    protected $casts = [
+        'activo' => 'boolean',
+    ];
 
     public function usuarios(): BelongsToMany
     {
