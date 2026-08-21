@@ -7,6 +7,34 @@ use Illuminate\Foundation\Http\Kernel as HttpKernel;
 class Kernel extends HttpKernel
 {
     /**
+     * Laravel's default priority list has no entry for our custom 'taller'
+     * middleware, so its priority sort pulls SubstituteBindings (which
+     * resolves {turno}/{servicio}/etc. route params into Eloquent models)
+     * ahead of it — route-model-binding then runs before CurrentTaller is
+     * set, and every model using BelongsToTaller throws
+     * TenantContextMissingException on any PUT/PATCH/DELETE with a route
+     * parameter. ResolveTaller (and its public counterpart) must resolve
+     * before SubstituteBindings for every tenant-scoped model to bind.
+     *
+     * @var array<int, class-string>
+     */
+    protected $middlewarePriority = [
+        \Illuminate\Foundation\Http\Middleware\HandlePrecognitiveRequests::class,
+        \Illuminate\Cookie\Middleware\EncryptCookies::class,
+        \Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse::class,
+        \Illuminate\Session\Middleware\StartSession::class,
+        \Illuminate\View\Middleware\ShareErrorsFromSession::class,
+        \Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests::class,
+        \Illuminate\Routing\Middleware\ThrottleRequests::class,
+        \Illuminate\Routing\Middleware\ThrottleRequestsWithRedis::class,
+        \Illuminate\Contracts\Session\Middleware\AuthenticatesSessions::class,
+        \App\Http\Middleware\ResolveTaller::class,
+        \App\Http\Middleware\ResolveTallerPublico::class,
+        \Illuminate\Routing\Middleware\SubstituteBindings::class,
+        \Illuminate\Auth\Middleware\Authorize::class,
+    ];
+
+    /**
      * The application's global HTTP middleware stack.
      *
      * These middleware are run during every request to your application.
