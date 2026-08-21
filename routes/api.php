@@ -8,6 +8,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\EncuestaController;
 use App\Http\Controllers\MovimientoCajaController;
 use App\Http\Controllers\MarcaController;
+use App\Http\Controllers\MercadoPagoWebhookController;
 use App\Http\Controllers\ModeloController;
 use App\Http\Controllers\OrdenTrabajoController;
 use App\Http\Controllers\PresupuestoController;
@@ -16,6 +17,7 @@ use App\Http\Controllers\ReporteController;
 use App\Http\Controllers\RepuestoController;
 use App\Http\Controllers\ServicioController;
 use App\Http\Controllers\SuperadminTallerController;
+use App\Http\Controllers\SuscripcionController;
 use App\Http\Controllers\TurnoController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\VehiculoController;
@@ -53,6 +55,8 @@ Route::get('/publico/whatsapp/webhook', [WhatsAppWebhookController::class, 'veri
 // mensaje según el phone_number_id de metadata, no hace falta taller.publico.
 Route::post('/publico/whatsapp/webhook', [WhatsAppWebhookController::class, 'recibir'])->middleware('whatsapp.hub');
 
+Route::post('/webhooks/mercadopago', [MercadoPagoWebhookController::class, 'recibir'])->middleware('mercadopago.webhook');
+
 Route::middleware('auth:sanctum')->group(function () {
     // Must work before a taller is chosen — /auth/me is what drives the
     // frontend's post-login taller switcher in the first place.
@@ -69,6 +73,9 @@ Route::middleware('auth:sanctum')->group(function () {
 
     Route::middleware('taller')->group(function () {
         Route::get('/configuracion', [ConfiguracionController::class, 'show']);
+
+        Route::get('/suscripcion/estado', [SuscripcionController::class, 'estado']);
+        Route::post('/suscripcion/checkout', [SuscripcionController::class, 'checkout']);
 
         Route::get('/dashboard', [DashboardController::class, 'index']);
 

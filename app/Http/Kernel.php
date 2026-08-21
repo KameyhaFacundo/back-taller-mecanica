@@ -98,5 +98,6 @@ class Kernel extends HttpKernel
         'verified' => \Illuminate\Auth\Middleware\EnsureEmailIsVerified::class,
         'whatsapp.secret' => \App\Http\Middleware\VerifyWhatsappSecret::class,
         'whatsapp.hub' => \App\Http\Middleware\VerifyWhatsappWebhook::class,
+        'mercadopago.webhook' => \App\Http\Middleware\VerifyMercadoPagoWebhook::class,
     ];
 }

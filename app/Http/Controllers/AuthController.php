@@ -37,6 +37,7 @@ class AuthController extends Controller
             $taller = Taller::create([
                 'nombre' => $data['nombre_taller'],
                 'slug' => $slug,
+                'trial_termina_en' => now()->addDays(7),
             ]);
 
             $user = User::create([

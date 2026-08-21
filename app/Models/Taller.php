@@ -18,6 +18,11 @@ class Taller extends Model
         'nombre',
         'slug',
         'activo',
+        'trial_termina_en',
+        'suscripcion_estado',
+        'mp_preapproval_id',
+        'ultimo_pago_en',
+        'proximo_pago_en',
     ];
 
     // Laravel 10 no reconoce el método `casts()` (eso es sintaxis de Laravel
@@ -26,10 +31,20 @@ class Taller extends Model
     // `taller.activo !== false` en el frontend. Debe ir como propiedad.
     protected $casts = [
         'activo' => 'boolean',
+        'trial_termina_en' => 'datetime',
+        'ultimo_pago_en' => 'datetime',
+        'proximo_pago_en' => 'datetime',
     ];
 
     public function usuarios(): BelongsToMany
     {
         return $this->belongsToMany(User::class, 'taller_user')->withPivot('role')->withTimestamps();
+    }
+
+    public function suscripcionVencida(): bool
+    {
+        return $this->suscripcion_estado !== 'activa'
+            && $this->trial_termina_en !== null
+            && now()->greaterThan($this->trial_termina_en);
     }
 }

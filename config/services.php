@@ -39,4 +39,10 @@ return [
         'phone_number_id' => env('WHATSAPP_PHONE_NUMBER_ID'),
     ],
 
+    'mercadopago' => [
+        'access_token' => env('MP_ACCESS_TOKEN'),
+        'webhook_secret' => env('MP_WEBHOOK_SECRET'),
+        'monto_mensual' => (float) env('MP_MONTO_MENSUAL', 50000),
+    ],
+
 ];

@@ -48,6 +48,13 @@ class ResolveTaller
         app(CurrentTaller::class)->set($taller);
         $request->attributes->set('taller_role', $taller->pivot->role);
 
+        // /suscripcion/* queda exento a propósito: es la única forma de que
+        // un taller bloqueado pueda consultar su estado y pagar para
+        // destrabarse — bloquearla también dejaría sin salida al usuario.
+        if ($taller->suscripcionVencida() && ! $request->is('api/suscripcion/*')) {
+            return response()->json(['message' => 'Tu período de prueba venció. Suscribite para seguir usando el sistema.'], 402);
+        }
+
         return $next($request);
     }
 }
