@@ -25,6 +25,10 @@ class ResolveTallerPublico
             return response()->json(['message' => 'Taller no encontrado.'], 404);
         }
 
+        if (! $taller->activo) {
+            return response()->json(['message' => 'Este taller está temporalmente fuera de servicio.'], 403);
+        }
+
         app(CurrentTaller::class)->set($taller);
 
         return $next($request);

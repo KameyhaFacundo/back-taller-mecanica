@@ -62,6 +62,7 @@ Route::middleware('auth:sanctum')->group(function () {
     // 'taller' porque un superadmin no pertenece a ningún taller en particular.
     Route::middleware('superadmin')->group(function () {
         Route::get('/superadmin/talleres', [SuperadminTallerController::class, 'index']);
+        Route::patch('/superadmin/talleres/{taller}/toggle-activo', [SuperadminTallerController::class, 'toggleActivo']);
     });
 
     Route::middleware('taller')->group(function () {

@@ -17,7 +17,15 @@ class Taller extends Model
     protected $fillable = [
         'nombre',
         'slug',
+        'activo',
     ];
+
+    protected function casts(): array
+    {
+        return [
+            'activo' => 'boolean',
+        ];
+    }
 
     public function usuarios(): BelongsToMany
     {

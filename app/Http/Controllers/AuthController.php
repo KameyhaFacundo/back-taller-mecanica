@@ -83,6 +83,14 @@ class AuthController extends Controller
             ]);
         }
 
+        $memberships = $this->memberships($user);
+
+        if (empty($memberships) && ! $user->is_superadmin) {
+            throw ValidationException::withMessages([
+                'email' => ['Tu taller está pausado. Contactá al administrador.'],
+            ]);
+        }
+
         $expiresIn = (config('sanctum.expiration') ?: 720) * 60;
         $token = $user->createToken('panel', ['*']);
 
@@ -94,7 +102,7 @@ class AuthController extends Controller
                 'expires_at' => now()->addSeconds($expiresIn)->toISOString(),
             ],
             'user' => $user,
-            'memberships' => $this->memberships($user),
+            'memberships' => $memberships,
         ]);
     }
 
@@ -110,12 +118,14 @@ class AuthController extends Controller
 
     private function memberships(User $user): array
     {
-        return $user->talleres->map(fn (Taller $taller) => [
-            'taller_id' => $taller->id,
-            'nombre' => $taller->nombre,
-            'slug' => $taller->slug,
-            'role' => $taller->pivot->role,
-        ])->all();
+        return $user->talleres
+            ->filter(fn (Taller $taller) => $taller->activo)
+            ->map(fn (Taller $taller) => [
+                'taller_id' => $taller->id,
+                'nombre' => $taller->nombre,
+                'slug' => $taller->slug,
+                'role' => $taller->pivot->role,
+            ])->values()->all();
     }
 
     public function logout(Request $request): JsonResponse

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Taller;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
@@ -15,9 +16,11 @@ class AuthTest extends TestCase
     {
         // Hashed explicitly, matching how UserController actually creates
         // accounts — the model's 'hashed' cast is a backstop, not relied on.
-        // Login doesn't require any taller membership — it's a global
-        // identity check, before a taller is even selected.
-        User::factory()->create(['email' => 'admin@taller.com', 'password' => Hash::make('secret123')]);
+        // Login requires an active taller membership; users without one cannot
+        // access the panel.
+        $taller = Taller::create(['nombre' => 'Taller de prueba', 'slug' => 'test-login']);
+        $user = User::factory()->create(['email' => 'admin@taller.com', 'password' => Hash::make('secret123')]);
+        $taller->usuarios()->attach($user->id, ['role' => 'admin']);
 
         $response = $this->postJson('/api/auth/login', ['email' => 'admin@taller.com', 'password' => 'secret123']);
 
@@ -25,9 +28,23 @@ class AuthTest extends TestCase
         $this->assertNotEmpty($response->json('token.access_token'));
     }
 
+    public function test_login_is_rejected_when_taller_is_paused(): void
+    {
+        $taller = Taller::create(['nombre' => 'Taller de prueba', 'slug' => 'test-pausado', 'activo' => false]);
+        $user = User::factory()->create(['email' => 'admin@taller.com', 'password' => Hash::make('secret123')]);
+        $taller->usuarios()->attach($user->id, ['role' => 'admin']);
+
+        $response = $this->postJson('/api/auth/login', ['email' => 'admin@taller.com', 'password' => 'secret123']);
+
+        $response->assertStatus(422);
+        $response->assertJsonValidationErrors(['email']);
+    }
+
     public function test_login_with_invalid_credentials_is_rejected(): void
     {
-        User::factory()->create(['email' => 'admin@taller.com', 'password' => Hash::make('secret123')]);
+        $taller = Taller::create(['nombre' => 'Taller de prueba', 'slug' => 'test-invalid']);
+        $user = User::factory()->create(['email' => 'admin@taller.com', 'password' => Hash::make('secret123')]);
+        $taller->usuarios()->attach($user->id, ['role' => 'admin']);
 
         $response = $this->postJson('/api/auth/login', ['email' => 'admin@taller.com', 'password' => 'wrong']);
 
