@@ -14,7 +14,14 @@ class CreateDbUser extends Command
     public function handle(): int
     {
         $username = 'user@gmail.com';
-        $password = $this->secret("Password para '{$username}'") ?: 'password';
+        $password = $this->secret("Password para '{$username}'");
+
+        if (! $password) {
+            $this->error('No se creó ningún usuario: hace falta una contraseña, no se usa un valor por defecto.');
+
+            return self::FAILURE;
+        }
+
         $database = DB::getDatabaseName();
 
         DB::statement("CREATE USER IF NOT EXISTS '{$username}'@'%' IDENTIFIED BY '{$password}'");
