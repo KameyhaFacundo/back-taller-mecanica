@@ -2,29 +2,34 @@
 
 namespace App\Services;
 
+use App\Models\Configuracion;
 use App\Models\Turno;
 use Carbon\Carbon;
 
 /**
- * Single source of truth for workshop availability (08:00–20:00, weekdays,
- * service duration per slot). Used by the web agenda and the WhatsApp bot so
- * both always show the same free slots.
+ * Single source of truth for workshop availability. Días laborables y
+ * horario salen de la Configuración de cada taller (dias_laborables,
+ * hora_apertura, hora_cierre) — con fallback a lun-vie 8 a 20 si el taller
+ * todavía no tiene fila de configuración. Usado por la web agenda y el bot
+ * de WhatsApp, así ambos siempre muestran los mismos huecos libres.
  */
 final class DisponibilidadService
 {
-    public const HORA_INICIO = 8;
-    public const HORA_FIN = 20;
+    private const DEFAULT_DIAS = [1, 2, 3, 4, 5];
+    private const DEFAULT_APERTURA = '08:00';
+    private const DEFAULT_CIERRE = '20:00';
 
     /** @return Carbon[] free slot start times for the given day. */
     public function huecosLibres(int $duracionMin, string $fecha): array
     {
         $dia = Carbon::parse($fecha)->startOfDay();
 
-        if ($dia->isWeekend()) {
+        if (! $this->esDiaLaborable($dia)) {
             return [];
         }
 
         $duracion = max(1, $duracionMin);
+        [$horaInicio, $horaFin] = $this->rangoHorario($dia);
 
         // Cada turno ocupado bloquea su propia duración total (suma de sus
         // servicios) — un turno con varios servicios debe tapar todas las horas
@@ -40,12 +45,11 @@ final class DisponibilidadService
             ->all();
 
         $huecos = [];
-        for ($hora = self::HORA_INICIO; $hora + ($duracion / 60) <= self::HORA_FIN; $hora += 0.5) {
-            $inicio = $dia->copy()->setTime((int) floor($hora), (int) (($hora - floor($hora)) * 60), 0);
+        for ($inicio = $horaInicio->copy(); $inicio->copy()->addMinutes($duracion)->lte($horaFin); $inicio->addMinutes(30)) {
             $fin = $inicio->copy()->addMinutes($duracion);
 
             if ($this->slotLibre($inicio, $fin, $ocupados)) {
-                $huecos[] = $inicio;
+                $huecos[] = $inicio->copy();
             }
         }
 
@@ -55,8 +59,17 @@ final class DisponibilidadService
     /** True si el slot (inicio + duración total del/los servicio/s) está ocupado. */
     public function estaOcupado(int $duracionMin, Carbon $inicio, ?Turno $excluir = null): bool
     {
+        if (! $this->esDiaLaborable($inicio)) {
+            return true;
+        }
+
         $duracion = max(1, $duracionMin);
         $fin = $inicio->copy()->addMinutes($duracion);
+
+        [$horaInicio, $horaFin] = $this->rangoHorario($inicio);
+        if ($inicio->lt($horaInicio) || $fin->gt($horaFin)) {
+            return true;
+        }
 
         return Turno::with(['servicio', 'servicios'])
             ->whereBetween('fecha_hora', [$inicio->copy()->startOfDay(), $inicio->copy()->endOfDay()])
@@ -70,6 +83,31 @@ final class DisponibilidadService
                 $tFin = $tInicio->copy()->addMinutes($t->duracion_total);
                 return $inicio->lt($tFin) && $fin->gt($tInicio);
             });
+    }
+
+    private function configuracion(): ?Configuracion
+    {
+        return Configuracion::query()->first();
+    }
+
+    private function esDiaLaborable(Carbon $dia): bool
+    {
+        $dias = $this->configuracion()?->dias_laborables ?: self::DEFAULT_DIAS;
+
+        return in_array($dia->dayOfWeek, array_map('intval', $dias), true);
+    }
+
+    /** @return Carbon[] [inicio, fin] del rango horario del día indicado. */
+    private function rangoHorario(Carbon $dia): array
+    {
+        $configuracion = $this->configuracion();
+        $apertura = $configuracion?->hora_apertura ?: self::DEFAULT_APERTURA;
+        $cierre = $configuracion?->hora_cierre ?: self::DEFAULT_CIERRE;
+
+        return [
+            $dia->copy()->setTimeFromTimeString($apertura),
+            $dia->copy()->setTimeFromTimeString($cierre),
+        ];
     }
 
     private function slotLibre(Carbon $inicio, Carbon $fin, array $ocupados): bool

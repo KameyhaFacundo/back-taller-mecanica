@@ -11,7 +11,9 @@ class ConfiguracionController extends Controller
 {
     public function show(): JsonResponse
     {
-        return response()->json($this->configuracion());
+        $configuracion = $this->configuracion();
+
+        return response()->json([...$configuracion->toArray(), 'horario' => $configuracion->horarioTexto()]);
     }
 
     public function update(Request $request): JsonResponse
@@ -23,7 +25,10 @@ class ConfiguracionController extends Controller
             'tipo_vehiculo' => ['nullable', 'string', 'max:100'],
             'direccion' => ['nullable', 'string', 'max:255'],
             'whatsapp' => ['nullable', 'string', 'max:50'],
-            'horario' => ['nullable', 'string', 'max:255'],
+            'dias_laborables' => ['required', 'array', 'min:1'],
+            'dias_laborables.*' => ['integer', 'between:0,6'],
+            'hora_apertura' => ['required', 'date_format:H:i'],
+            'hora_cierre' => ['required', 'date_format:H:i', 'after:hora_apertura'],
             // Único a propósito a nivel global (no por taller): es el ID real
             // de Meta para un número de WhatsApp Business concreto — dos
             // talleres no pueden compartir el mismo número.
@@ -32,7 +37,7 @@ class ConfiguracionController extends Controller
 
         $configuracion->update($data);
 
-        return response()->json($configuracion);
+        return response()->json([...$configuracion->toArray(), 'horario' => $configuracion->horarioTexto()]);
     }
 
     // Sin auth — la usa la landing pública de cada taller (/t/<slug>). Solo
@@ -41,7 +46,10 @@ class ConfiguracionController extends Controller
     {
         $configuracion = $this->configuracion();
 
-        return response()->json(collect($configuracion)->only(['nombre_negocio', 'tipo_vehiculo', 'direccion', 'whatsapp', 'horario']));
+        return response()->json([
+            ...collect($configuracion)->only(['nombre_negocio', 'tipo_vehiculo', 'direccion', 'whatsapp'])->all(),
+            'horario' => $configuracion->horarioTexto(),
+        ]);
     }
 
     // Fila única: el negocio no necesita más de un registro de configuración.
@@ -50,6 +58,11 @@ class ConfiguracionController extends Controller
     // que el create() lo aplique de verdad en vez de ignorarlo.
     private function configuracion(): Configuracion
     {
-        return Configuracion::firstOrCreate([], ['nombre_negocio' => 'Mi taller']);
+        return Configuracion::firstOrCreate([], [
+            'nombre_negocio' => 'Mi taller',
+            'dias_laborables' => [1, 2, 3, 4, 5],
+            'hora_apertura' => '08:00',
+            'hora_cierre' => '20:00',
+        ]);
     }
 }
